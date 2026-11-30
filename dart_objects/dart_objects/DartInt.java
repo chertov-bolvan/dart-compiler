@@ -19,7 +19,15 @@ public class DartInt extends DartNum {
         return new DartString(Long.toString(value));
     }
 
+    // геттеры
 
+    public DartBool isEven() {
+        return new DartBool(value % 2 == 0 );
+    }
+
+    public DartBool isOdd() {
+        return new DartBool(value % 2 != 0 );
+    }
 
 
 

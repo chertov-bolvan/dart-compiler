@@ -1,9 +1,18 @@
 package dart_objects;
 
 import java.util.ArrayList;
+import java.util.Objects;
 
 public class DartList extends DartObject {
     private final ArrayList<DartObject> values = new ArrayList<>();
+
+
+    DartList(ArrayList<DartObject> list) {
+        values.addAll(list);
+    }
+
+
+    // геттеры
 
     public DartInt length() {
         return new DartInt((long) values.size());
@@ -28,6 +37,46 @@ public class DartList extends DartObject {
         }
     }
 
+    public DartObject first() {
+        if (values.size() < 1)
+            throw new IllegalArgumentException("Bad state: No element");
+
+        return values.get(0);
+    }
+
+    public void setFirst(DartObject value) {
+        if (values.size() < 1)
+            throw new IllegalArgumentException("Bad state: No element");
+
+        values.set(0, value);
+    }
+
+    public DartBool isEmpty() {
+        return new DartBool(values.isEmpty());
+    }
+
+    public DartBool isNotEmpty() {
+        return new DartBool(!values.isEmpty());
+    }
+
+
+    public DartObject last() {
+        if (values.size() < 1)
+            throw new IllegalArgumentException("Bad state: No element");
+
+        return values.get(values.size() - 1);
+    }
+
+    public void setLast(DartObject value) {
+        if (values.size() < 1)
+            throw new IllegalArgumentException("Bad state: No element");
+
+        values.set(values.size() - 1, value);
+    }
+
+
+
+
     public DartObject get(DartInt index) {
         return values.get(checkIndex(index));
     }
@@ -40,10 +89,28 @@ public class DartList extends DartObject {
         values.add(value);
     }
 
+    public void clear() {
+        values.clear();
+    }
+
+    public void removeAt(DartInt index) {
+        values.remove((int) index.longValue());
+    }
+
+    public void removeLast() {
+        values.removeLast();
+    }
+
+
 
     @Override
     public DartString dartToString() {
         return new DartString(values.toString());
+    }
+
+    @Override
+    public DartInt dartHashCode() {
+        return new DartInt(Objects.hash(values));
     }
 
 
