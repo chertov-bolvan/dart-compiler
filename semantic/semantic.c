@@ -1,5 +1,291 @@
 #include "semantic.h"
 
+// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+
+void duplicateDefinition(const char* id) {
+    fprintf(stderr, "The name '%s' is already defined.\n", id);
+}
+
+
+int topLevelNameTaken(const SemanticProgram* semantic, const char* id) {
+    return mapGet(&semantic->classes, id) != NULL 
+    || mapGet(&semantic->functions, id) != NULL 
+    || mapGet(&semantic->globalVars, id) != NULL;
+}
+
+
+int checkClassMemberName(const SemanticClass* semanticClass, const char* id, ClassMemberType memberType, int isStatic, VarDeclModifier modifier) {
+
+    const char* className = semanticClass->classDecl->id;
+
+    // ищем совпадение с именем класса
+    if (!strcmp(id, className)) {
+        if (memberType == MethodMemberType) {
+            if (isStatic) {
+                fputs("Constructors can't be static. Try removing the keyword 'static'.\n", stderr);
+            }
+            fputs("Constructors can't have a return type. Try removing the return type.\n", stderr);
+        }
+        else {
+            fputs("A class member can't have the same name as the enclosing class. Try renaming the member.\n", stderr);
+        }
+
+        return 0;
+    }
+
+    // ищем совпадение обычного члена со статическим членом
+    const SemanticVar* field = mapGet(&semanticClass->fields, id);
+    const SemanticFunc* method = mapGet(&semanticClass->methods, id);
+    const SemanticFunc* getter = mapGet(&semanticClass->getters, id);
+    const SemanticFunc* setter = mapGet(&semanticClass->setters, id);
+
+    if ((field && field->isStatic != isStatic) || 
+    (method && method->isStatic != isStatic) || 
+    (getter && getter->isStatic != isStatic) || 
+    (setter && setter->isStatic != isStatic)) {
+        // скорее всего потом еще допишу с проверкой того, у кого статик нашли, надо проверить как это в дарте выглядит
+        fprintf(stderr, "Class '%s' can't define static member '%s' and have instance member '%s.%s' with the same name. Try renaming the member to a name that doesn't conflict.\n", className, id, className, id);
+
+        return 0;
+    }
+
+    int hasDuplicate = 0;
+    switch (memberType) {
+        case FieldMemberType:
+            hasDuplicate = field || method || getter || (setter && modifier == NoModifier); /*тут вообще сказка. Если поле не final, то у него создается неявный сеттер, поэтому конфликт имен есть. Если поле final, то сеттер не создается и конфликта нема. зато геттеры создаются в любом случае*/   /*а вообще еще const надо посмотреть, там другая ошибка, скорее всего лучше поставить modifier != FinalModifier*/
+            break;
+        case MethodMemberType:
+            hasDuplicate = method || field || getter || setter;
+            break;
+        case GetterMemberType:
+            hasDuplicate = getter || field || method; /*геттер и сеттер могут иметь одинаковые имена*/
+            break; 
+        case SetterMemberType:
+            hasDuplicate = method || setter || (field && field->modifier == NoModifier); /*то же самое как с полем*/
+            break;
+        default:
+           return 0; 
+    }
+
+    if (hasDuplicate) {
+        duplicateDefinition(id);
+        return 0;
+    }
+    
+    return 1;
+}
+
+
+int checkNamedConstructorName(const SemanticClass* semanticClass, const char* constructorName) {
+    const SemanticVar* field = mapGet(&semanticClass->fields, constructorName);
+    const SemanticFunc* method = mapGet(&semanticClass->methods, constructorName);
+    const SemanticFunc* getter = mapGet(&semanticClass->getters, constructorName);
+    const SemanticFunc* setter = mapGet(&semanticClass->setters, constructorName);
+
+    const char* type = NULL;
+    if (field && field->isStatic) {
+        type = "field";
+    }
+    else if (method && method->isStatic) {
+        type = "method";
+    }
+    else if (getter && getter->isStatic) {
+        type = "getter";
+    }
+    else if (setter && setter->isStatic) {
+        type = "setter";
+    }
+
+    if (type) {
+        fprintf(stderr, "'%s' can't be used to name both a constructor and a static %s in this class. Try renaming either the constructor or the %s.\n", constructorName, type, type);
+
+        return 0;
+    }
+
+    return 1;
+}
+
+
+int registerField(SemanticClass* semanticClass, const ClassMemberNode* member) {
+    if (member->varDeclNode == NULL) {
+        return 0;
+    }
+
+    VarDeclNode* varDecl = member->varDeclNode;
+    int success = 1;
+
+    for (VarDeclaratorNode* varDeclarator = varDecl->declarators; varDeclarator != NULL; varDeclarator = varDeclarator->next) {
+        if (!checkClassMemberName(semanticClass, varDeclarator->id, FieldMemberType, member->isStatic, varDecl->modifier)) {
+            success = 0;
+            continue;
+        }
+
+        SemanticVar* semanticVar = calloc(1, sizeof(SemanticVar));
+
+        semanticVar->varDecl = varDeclarator;
+        semanticVar->declType = varDecl->type;
+        semanticVar->modifier = varDecl->modifier;
+        semanticVar->owner = semanticClass;
+        semanticVar->isStatic = member->isStatic;
+
+        if (!mapInsert(&semanticClass->fields, varDeclarator->id, semanticVar)) {
+            free(semanticVar);
+            success = 0;
+        }
+    }
+
+    return success;
+}
+
+
+int registerMethod(SemanticClass* semanticClass, const ClassMemberNode* member) {
+    if (member->funcDeclNode == NULL) {
+        return 0;
+    }
+
+    FuncDeclNode* funcDecl = member->funcDeclNode;
+
+    if (!checkClassMemberName(semanticClass, funcDecl->id, member->type, member->isStatic, NoModifier)) {
+        return 0;
+    }
+
+    Map* mapToInsert = NULL;
+    SemanticFuncType funcType;
+
+    switch (member->type) {
+        case MethodMemberType:
+            mapToInsert = &semanticClass->methods;
+            funcType = SemanticMethod;
+            break;
+        case GetterMemberType:
+            mapToInsert = &semanticClass->getters;
+            funcType = SemanticGetter;
+            break;
+        case SetterMemberType:
+            mapToInsert = &semanticClass->setters;
+            funcType = SemanticSetter;
+            break;
+        default:
+            return 0;
+    }
+
+    SemanticFunc* semanticFunc = calloc(1, sizeof(SemanticFunc));
+
+    semanticFunc->name = funcDecl->id;
+    semanticFunc->type = funcType;
+    semanticFunc->owner = semanticClass;
+    semanticFunc->isStatic = member->isStatic;
+    semanticFunc->func = funcDecl;
+
+    if (!mapInsert(mapToInsert, funcDecl->id, semanticFunc)) {
+        free(semanticFunc);
+        return 0;
+    }
+
+    return 1;
+}
+
+
+int registerConstructor(SemanticClass* semanticClass, const ClassMemberNode* member) {
+    if (member->constructorDeclNode == NULL) {
+        return 0;
+    }
+
+    ConstructorDeclNode* constructorDecl = member->constructorDeclNode;
+
+    if (strcmp(constructorDecl->id, semanticClass->classDecl->id) != 0) {
+        fprintf(stderr, "The name of a constructor must match the name of the enclosing class.\n");
+
+        return 0;
+    }
+
+    const char* constructorName = constructorDecl->constructorName;
+
+    if (constructorName && mapGet(&semanticClass->namedConstructors, constructorName) != NULL) {
+        fprintf(stderr, "The constructor with name '%s' is already defined. Try renaming one of the constructors.\n", constructorName);
+
+        return 0;
+    }
+
+    if (!constructorName && semanticClass->unnamedConstructor != NULL) {
+        fputs("The unnamed constructor is already defined. Try giving one of the constructors a name.\n", stderr);
+
+        return 0;
+    }
+
+    SemanticFunc* semanticFunc = calloc(1, sizeof(SemanticFunc));
+
+    semanticFunc->name = constructorName;
+    semanticFunc->type = SemanticConstructor;
+    semanticFunc->owner = semanticClass;
+    semanticFunc->constructor = constructorDecl;
+
+    if (constructorName) {
+        if (!mapInsert(&semanticClass->namedConstructors, constructorName, semanticFunc)) {
+            free(semanticFunc);
+            return 0;
+        }
+
+        return checkNamedConstructorName(semanticClass, constructorName);
+    }
+    
+    semanticClass->unnamedConstructor = semanticFunc;
+    return 1;
+}
+
+
+int registerClass(SemanticProgram* semantic, ClassDeclNode* classDecl) {
+    if (topLevelNameTaken(semantic, classDecl->id)) {
+        duplicateDefinition(classDecl->id);
+        return 0;
+    }
+
+    SemanticClass* semanticClass = calloc(1, sizeof(SemanticClass));
+
+    semanticClass->classDecl = classDecl;
+
+    if (!mapInsert(&semantic->classes, classDecl->id, semanticClass)) {
+        free(semanticClass);
+        return 0;
+    }
+
+    int success = 1;
+
+    for (ClassMemberNode* member = classDecl->classMembers; member != NULL; member = member->next) {
+        if (member->type == FieldMemberType && !registerField(semanticClass, member)) {
+            success = 0;
+        }
+        else if ((member->type == MethodMemberType || member->type == GetterMemberType || member->type == SetterMemberType) && !registerMethod(semanticClass, member)) {
+            success = 0;
+        }
+    }
+
+    for (ClassMemberNode* member = classDecl->classMembers; member != NULL; member = member->next) {
+        if (member->type == ConstructorMemberType && !registerConstructor(semanticClass, member)) {
+            success = 0;
+        }
+    }
+
+    return success;
+}
+
+
+
+
+
+/*
+НЕСМЕШНЫЕ ПРИКОЛЫ:
+
+1. Че с глобальными переменными йоу?
+int x = 10;
+
+class A {
+  int x = 10;
+}
+------------------------------------------
+
+
+*/
 
 // ЭТАПЫ
 
@@ -16,15 +302,12 @@ int octavia_stage1(SemanticProgram* semantic) {
             
             SemanticFunc* semanticFunc = calloc(1, sizeof(SemanticFunc));
 
-
-            // ПОТОМ: Прописать ли овнера как класс Main?
             semanticFunc->name = funcDecl->id;
             semanticFunc->type = SemanticFunction;
             semanticFunc->func = funcDecl;
 
-            if(mapGet(&semantic->globalVars, funcDecl->id) != NULL || !mapInsert(&semantic->functions, funcDecl->id, semanticFunc)) {
-                fprintf(stderr, "Error: Global name '%s' is already defined.\n", funcDecl->id);
-
+            if(topLevelNameTaken(semantic, funcDecl->id) || !mapInsert(&semantic->functions, funcDecl->id, semanticFunc)) {
+                duplicateDefinition(funcDecl->id);
                 free(semanticFunc);
                 success = 0;
             }
@@ -40,16 +323,17 @@ int octavia_stage1(SemanticProgram* semantic) {
                 semanticVar->declType = varDecl->type;
                 semanticVar->modifier = varDecl->modifier;
 
-                if (mapGet(&semantic->functions, varDeclarator->id) != NULL || !mapInsert(&semantic->globalVars, varDeclarator->id, semanticVar)) {
-                    fprintf(stderr, "Error: Global name '%s' is already defined.\n", varDeclarator->id);
-
+                if (topLevelNameTaken(semantic, varDeclarator->id) || !mapInsert(&semantic->globalVars, varDeclarator->id, semanticVar)) {
+                    duplicateDefinition(varDeclarator->id);
                     free(semanticVar);
                     success = 0;
                 }
             }
         }
         else if (node->type == TopLevelClassDeclType) {
-
+            if (!registerClass(semantic, node->classDeclNode)) {
+                success = 0;
+            }        
         }
     }
 
@@ -57,19 +341,30 @@ int octavia_stage1(SemanticProgram* semantic) {
     return success;
 }
 
+
+void freeMapValues(Map* map) {
+    for (size_t i = 0; i < mapSize(map); i++) {
+        free(mapValueAt(map, i));
+    }
+
+    mapFree(map);
+}
+
+
 void octavia_stock(SemanticProgram* semantic) { //semantic_free
-    for (size_t i = 0; i < mapSize(&semantic->functions); i++) {
-        SemanticFunc* func = mapValueAt(&semantic->functions, i);
-        free(func);
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+        freeMapValues(&semanticClass->fields);
+        freeMapValues(&semanticClass->methods);
+        freeMapValues(&semanticClass->getters);
+        freeMapValues(&semanticClass->setters);
+        freeMapValues(&semanticClass->namedConstructors);
+        free(semanticClass->unnamedConstructor);
     }
 
-    for (size_t i = 0; i < mapSize(&semantic->globalVars); i++) {
-        SemanticVar* var = mapValueAt(&semantic->globalVars, i);
-        free(var);
-    }
-
-    mapFree(&semantic->functions);
-    mapFree(&semantic->globalVars);
+    freeMapValues(&semantic->classes);
+    freeMapValues(&semantic->functions);
+    freeMapValues(&semantic->globalVars);
 }
 
 
