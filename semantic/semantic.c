@@ -419,6 +419,26 @@ int registerBaseClass(SemanticProgram* semantic) {
 }
 
 
+char* getDescriptor(SemanticType* type) {
+    if (type == NULL)
+        return NULL;
+
+    if (type->type == SemanticTypeVoid)
+        return strdup("V");
+
+    if (type->SemanticClass == NULL || type->SemanticClass->classJvmName == NULL)
+        return NULL;
+
+    char* name = type->semanticClass->classJvmName;
+    int size = strlen(name) + 3;
+    char* descriptor = malloc(size);
+
+    snprintf(descriptor, size, "L%s;", name);
+
+    return descriptor;    
+}
+
+
 /*
 НЕСМЕШНЫЕ ПРИКОЛЫ:
 
@@ -548,36 +568,36 @@ uint16_t add_CT(ConstantsTable* table, JvmConstant* constant) {
     return i+1;
 }
 
-uint16_t addUtf8_CT(char* str) {
-    return add_CT(utf8(str));
+uint16_t addUtf8_CT(ConstantsTable* table, char* str) {
+    return add_CT(table, utf8(str));
 }
 
-uint16_t addClass_CT(char* className) {
-    uint16_t classConstNum = add_CT(utf8(className));
-    return add_CT(classConst(classConstNum));
+uint16_t addClass_CT(ConstantsTable* table, char* className) {
+    uint16_t classConstNum = add_CT(table, utf8(className));
+    return add_CT(table, classConst(classConstNum));
 }
 
-uint16_t addStr_CT(char* strConstant) {
-    uint16_t strConstNum = add_CT(utf8(strConstant));
-    return add_CT(str(strConstNum));
+uint16_t addStr_CT(ConstantsTable* table, char* strConstant) {
+    uint16_t strConstNum = add_CT(table, utf8(strConstant));
+    return add_CT(table, str(strConstNum));
 }
 
-uint16_t addNt_CT(char* name, char* descriptor) {
-    uint16_t nameConstNum = addUtf8_CT(name);
-    uint16_t descriptorConstNum = addUtf8_CT(descriptor);
-    return add_CT(nt(nameConstNum, descriptorConstNum));
+uint16_t addNt_CT(ConstantsTable* table, char* name, char* descriptor) {
+    uint16_t nameConstNum = addUtf8_CT(table, name);
+    uint16_t descriptorConstNum = addUtf8_CT(table, descriptor);
+    return add_CT(table, nt(nameConstNum, descriptorConstNum));
 }
 
-uint16_t addFref_CT(char* className, char* name, char* descriptor) {
-    uint16_t classConstNum = addClass_CT(className);
-    uint16_t ntConstNum = addNt_CT(char* name, char* descriptor);
-    return add_CT(fref(classConstNum, ntConstNum));
+uint16_t addFref_CT(ConstantsTable* table, char* className, char* name, char* descriptor) {
+    uint16_t classConstNum = addClass_CT(table, className);
+    uint16_t ntConstNum = addNt_CT(table, name, descriptor);
+    return add_CT(table, fref(classConstNum, ntConstNum));
 }
 
-uint16_t addMref_CT(char* className, char* name, char* descriptor) {
-    uint16_t classConstNum = addClass_CT(className);
-    uint16_t ntConstNum = addNt_CT(char* name, char* descriptor);
-    return add_CT(mref(classConstNum, ntConstNum));
+uint16_t addMref_CT(ConstantsTable* table, char* className, char* name, char* descriptor) {
+    uint16_t classConstNum = addClass_CT(table, className);
+    uint16_t ntConstNum = addNt_CT(table, name, descriptor);
+    return add_CT(table, mref(classConstNum, ntConstNum));
 }
 
 
