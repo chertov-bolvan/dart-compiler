@@ -48,7 +48,7 @@ public class DartString extends DartObject {
     }
 
     public DartString replaceAll(DartString from, DartString replace) {
-        return new DartString(value.replaceAll(from.value, replace.value));
+        return new DartString(value.replace(from.value, replace.value));
     }
 
     public DartString toLowerCase() {

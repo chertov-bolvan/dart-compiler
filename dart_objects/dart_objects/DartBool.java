@@ -6,7 +6,7 @@ public class DartBool extends DartObject{
 
     private final boolean value;
 
-    DartBool(boolean value) {
+    public DartBool(boolean value) {
         this.value = value;
     }
 

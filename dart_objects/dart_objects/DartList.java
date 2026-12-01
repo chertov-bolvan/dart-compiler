@@ -7,7 +7,7 @@ public class DartList extends DartObject {
     private final ArrayList<DartObject> values = new ArrayList<>();
 
 
-    DartList(ArrayList<DartObject> list) {
+    public DartList(ArrayList<DartObject> list) {
         values.addAll(list);
     }
 
@@ -93,12 +93,12 @@ public class DartList extends DartObject {
         values.clear();
     }
 
-    public void removeAt(DartInt index) {
-        values.remove((int) index.longValue());
+    public DartObject removeAt(DartInt index) {
+        return values.remove(checkIndex(index));
     }
 
-    public void removeLast() {
-        values.removeLast();
+    public DartObject removeLast() {
+        return values.removeLast();
     }
 
 
