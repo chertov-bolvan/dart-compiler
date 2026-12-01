@@ -270,6 +270,28 @@ int registerClass(SemanticProgram* semantic, ClassDeclNode* classDecl) {
 }
 
 
+// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ СТЕЙДЖ 2
+
+SemanticType* getSemanticType(SemanticProgram* semantic, SemanticTypeEnum type, SemanticClass* semanticClass, SemanticType* arrayElementType) {
+
+    for (SemanticType* semanticType = semantic->semanticTypes; semanticType != NULL; semanticType = semanticType->next) {
+        if (semanticType->type == type && semanticType->semanticClass == semanticClass && semanticType->arrayElementType == arrayElementType) {
+            return semanticType;
+        }
+    }
+
+    SemanticType* newSemanticType = calloc(1, sizeof(SemanticType));
+
+    newSemanticType->type = type;
+    newSemanticType->semanticClass = semanticClass;
+    newSemanticType->arrayElementType = arrayElementType;
+    newSemanticType->next = semantic->semanticTypes;
+    semantic->semanticTypes = newSemanticType;
+
+    return newSemanticType;
+}
+
+
 
 
 
@@ -339,6 +361,11 @@ int octavia_stage1(SemanticProgram* semantic) {
 
 
     return success;
+}
+
+
+int octavia_stage2(SemanticProgram* semantic) {
+    return 1;
 }
 
 

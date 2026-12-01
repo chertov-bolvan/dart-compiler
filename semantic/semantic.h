@@ -11,8 +11,17 @@ typedef enum SemanticFuncType {
 } SemanticFuncType;
 
 
-typedef struct SemanticType {
+typedef enum SemanticTypeEnum {
+    SemanticTypeInt, SemanticTypeDouble, SemanticTypeBool, SemanticTypeString, SemanticTypeVoid, SemanticTypeClass, SemanticClassArray
+} SemanticTypeEnum;
 
+
+typedef struct SemanticType {
+    SemanticTypeEnum type;
+
+    struct SemanticClass* semanticClass;
+    struct SemanticType* arrayElementType;
+    struct SemanticType* next;
 } SemanticType;
 
 
@@ -22,6 +31,8 @@ typedef struct SemanticProgram {
     Map classes;
     Map functions;
     Map globalVars;
+
+    struct SemanticType* semanticTypes;
 } SemanticProgram;
 
 
@@ -53,6 +64,12 @@ typedef struct SemanticVar {
 } SemanticVar;
 
 
+typedef struct SemanticParam {
+    const ParamNode* paramNode;
+    SemanticType* type;
+} SemanticParam;
+
+
 typedef struct SemanticFunc {
     const char* name;
     SemanticFuncType type;
@@ -64,6 +81,8 @@ typedef struct SemanticFunc {
 
     struct FuncDeclNode* func;
     struct ConstructorDeclNode* constructor;
+
+    Map parameters;
 } SemanticFunc;
 
 
@@ -121,5 +140,7 @@ int equalsJC(JvmConstant constant1, JvmConstant constant2);
 
 // Здесь могла быть реклама вашего автосервиса
 int octavia_stage1(SemanticProgram* semantic);
+int octavia_stage2(SemanticProgram* semantic);
+
 void octavia_stock(SemanticProgram* semantic);
 
