@@ -386,6 +386,45 @@ int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFu
     return success;
 }
 
+// вспомогательный функции работы с классами dart
+
+int registerBaseClass(SemanticProgram* semantic) {
+    struct {
+        char* name;
+        char* classJvmName;
+        char* parentName;
+        SemanticTypeEnum type;
+    } classes[7] = {
+        {"Object", "dart_objects/DartObject", NULL, SemanticTypeClass},
+        {"num", "dart_objects/DartNum", "Object", SemanticTypeClass},
+        {"int", "dart_objects/DartInt", "num", SemanticTypeInt},
+        {"double", "dart_objects/DartDouble", "num", SemanticTypeDouble},
+        {"bool", "dart_objects/DartBool", "Object", SemanticTypeBool},
+        {"String", "dart_objects/DartString", "Object", SemanticTypeString},
+        {"List", "dart_objects/DartList", "Object", SemanticClassArray},
+    };
+
+    for (int i = 0; i < 7; i++) {
+        SemanticClass* class = calloc(1, sizeof(SemanticClass));
+
+        if (class == NULL)
+            return 0;
+
+        class->classJvmName = classes[i].classJvmName;
+        class->instanceType = classes[i].type;
+
+        if (classes[i].parentName != NULL)
+            class->parent = mapGet(&semantic->classes, classes[i].parentName);
+
+        if (!mapInsert(&semantic->classes, classes[i].name, class)) {
+            free(class);
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 
 /*
 НЕСМЕШНЫЕ ПРИКОЛЫ:
