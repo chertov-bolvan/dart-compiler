@@ -48,6 +48,9 @@ typedef struct SemanticClass {
     Map namedConstructors;
     struct SemanticFunc* unnamedConstructor;
 
+    char* classJvmName;
+    SemanticTypeEnum instanceType;
+
 } SemanticClass;
 
 
