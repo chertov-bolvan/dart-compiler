@@ -29,6 +29,8 @@ typedef struct SemanticProgram {
     struct ProgramNode* program;
 
     Map classes;
+    Map baseClasses;
+    
     Map functions;
     Map globalVars;
 

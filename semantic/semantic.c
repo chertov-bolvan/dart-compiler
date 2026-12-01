@@ -307,7 +307,9 @@ SemanticType* resolveType(SemanticProgram* semantic, const TypeNode* typeNode, i
                 return NULL;
             }
 
-            return getSemanticType(semantic, SemanticTypeArray, NULL, innerType);
+            SemanticClass* arrayClass = mapGet(&semantic->baseClasses, "List");
+
+            return getSemanticType(semantic, SemanticTypeArray, arrayClass, innerType);
         }
 
         case IdTType: 
@@ -320,25 +322,14 @@ SemanticType* resolveType(SemanticProgram* semantic, const TypeNode* typeNode, i
     const char* typeId = typeNode->id;
     SemanticClass* semanticClass = mapGet(&semantic->classes, typeId);
 
-    if (semanticClass) {
-        return getSemanticType(semantic, SemanticTypeClass, semanticClass, NULL);
-    }
-
     int isAlreadyExists = (mapGet(&semantic->globalVars, typeId) != NULL || mapGet(&semantic->functions, typeId) != NULL) ? 1 : 0;
 
-    if (!isAlreadyExists) {
-        if (strcmp(typeId, "int") == 0) {
-            return getSemanticType(semantic, SemanticTypeInt, NULL, NULL);
-        }
-        else if (strcmp(typeId, "double") == 0) {
-            return getSemanticType(semantic, SemanticTypeDouble, NULL, NULL);
-        }
-        else if (strcmp(typeId, "bool") == 0) {
-            return getSemanticType(semantic, SemanticTypeBool, NULL, NULL);
-        }
-        else if (strcmp(typeId, "String") == 0) {
-            return getSemanticType(semantic, SemanticTypeString, NULL, NULL);
-        }
+    if (!semanticClass && !isAlreadyExists) {
+        semanticClass = mapGet(&semantic->baseClasses, typeId);
+    } 
+
+    if (semanticClass) {
+        return getSemanticType(semantic, semanticClass->instanceType, semanticClass, NULL);
     }
 
     if (inList) {
@@ -403,7 +394,7 @@ int registerBaseClass(SemanticProgram* semantic) {
         {"double", "dart_objects/DartDouble", "num", SemanticTypeDouble},
         {"bool", "dart_objects/DartBool", "Object", SemanticTypeBool},
         {"String", "dart_objects/DartString", "Object", SemanticTypeString},
-        {"List", "dart_objects/DartList", "Object", SemanticClassArray},
+        {"List", "dart_objects/DartList", "Object", SemanticTypeArray},
     };
 
     for (int i = 0; i < 7; i++) {
@@ -416,9 +407,9 @@ int registerBaseClass(SemanticProgram* semantic) {
         class->instanceType = classes[i].type;
 
         if (classes[i].parentName != NULL)
-            class->parent = mapGet(&semantic->classes, classes[i].parentName);
+            class->parent = mapGet(&semantic->baseClasses, classes[i].parentName);
 
-        if (!mapInsert(&semantic->classes, classes[i].name, class)) {
+        if (!mapInsert(&semantic->baseClasses, classes[i].name, class)) {
             free(class);
             return 0;
         }
@@ -535,6 +526,7 @@ void octavia_stock(SemanticProgram* semantic) { //semantic_free
     }
 
     freeMapValues(&semantic->classes);
+    freeMapValues(&semantic->baseClasses);
     freeMapValues(&semantic->functions);
     freeMapValues(&semantic->globalVars);
 }
