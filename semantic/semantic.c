@@ -292,7 +292,99 @@ SemanticType* getSemanticType(SemanticProgram* semantic, SemanticTypeEnum type, 
 }
 
 
+SemanticType* resolveType(SemanticProgram* semantic, const TypeNode* typeNode, int inList) {
+    
+    switch (typeNode->type) {
+        case VoidTType:
+            return getSemanticType(semantic, SemanticTypeVoid, NULL, NULL);
 
+        case ListTType: {
+            SemanticType* innerType = resolveType(semantic, typeNode->innerType, 1);
+
+            if (!innerType) {
+                return NULL;
+            }
+
+            return getSemanticType(semantic, SemanticTypeArray, NULL, innerType);
+        }
+
+        case IdTType: 
+            break;
+
+        default:
+            return NULL;
+    }
+
+    const char* typeId = typeNode->id;
+    SemanticClass* semanticClass = mapGet(&semantic->classes, typeId);
+
+    if (semanticClass) {
+        return getSemanticType(semantic, SemanticTypeClass, semanticClass, NULL);
+    }
+
+    int isAlreadyExists = (mapGet(&semantic->globalVars, typeId) != NULL || mapGet(&semantic->functions, typeId) != NULL) ? 1 : 0;
+
+    if (!isAlreadyExists) {
+        if (strcmp(typeId, "int") == 0) {
+            return getSemanticType(semantic, SemanticTypeInt, NULL, NULL);
+        }
+        else if (strcmp(typeId, "double") == 0) {
+            return getSemanticType(semantic, SemanticTypeDouble, NULL, NULL);
+        }
+        else if (strcmp(typeId, "bool") == 0) {
+            return getSemanticType(semantic, SemanticTypeBool, NULL, NULL);
+        }
+        else if (strcmp(typeId, "String") == 0) {
+            return getSemanticType(semantic, SemanticTypeString, NULL, NULL);
+        }
+    }
+
+    if (inList) {
+        fprintf(stderr, "The name '%s' isn't a type, so it can't be used as a type argument. Try correcting the name to an existing type, or defining a type named '%s'.\n", typeId, typeId);
+    }
+    else if (isAlreadyExists) {
+        fprintf(stderr, "%s isn't a type. Try correcting the name to match an existing type.\n", typeId);
+    }
+    else {
+        fprintf(stderr, "Undefined class '%s'. Try changing the name to the name of an existing class, or creating a class with the name '%s'.\n", typeId, typeId);
+    }
+
+    return NULL;
+}
+
+
+int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFunc) {
+    const FuncDeclNode* funcDecl = semanticFunc->func;
+
+    semanticFunc->returnType = resolveType(semantic, funcDecl->type, 0);
+    int success = (semanticFunc->returnType != NULL) ? 1 : 0;
+
+    for (ParamNode* paramNode = funcDecl->parameters; paramNode != NULL; paramNode = paramNode->next) {
+        SemanticType* paramType = resolveType(semantic, paramNode->type, 0);
+
+        if (paramType == NULL) {
+            success = 0;
+        }
+
+        if (mapGet(&semanticFunc->parameters, paramNode->id) != NULL) {
+            duplicateDefinition(paramNode->id);
+            success = 0;
+            continue;
+        }
+
+        SemanticParam* semanticParam = calloc(1, sizeof(SemanticParam));
+
+        semanticParam->paramNode = paramNode;
+        semanticParam->type = paramType;
+
+        if (!mapInsert(&semanticFunc->parameters, paramNode->id, semanticParam)) {
+            free(semanticParam);
+            success = 0;
+        }
+    }
+
+    return success;
+}
 
 
 /*
@@ -365,7 +457,17 @@ int octavia_stage1(SemanticProgram* semantic) {
 
 
 int octavia_stage2(SemanticProgram* semantic) {
-    return 1;
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->functions); i++) {
+        SemanticFunc* semanticFunc = mapValueAt(&semantic->functions, i);
+
+        if (!resolveFunctionSignature(semantic, semanticFunc)) {
+            success = 0;
+        }
+    }
+
+    return success;
 }
 
 
