@@ -94,6 +94,8 @@ typedef struct ConstantsTable {
 
 } ConstantsTable;
 
+    char* getDescriptor(SemanticType* type); 
+
     uint16_t add_CT(ConstantsTable* table, JvmConstant* constant);
     uint16_t addUtf8_CT(char* str);
     uint16_t addClass_CT(char* className);
