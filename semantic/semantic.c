@@ -438,11 +438,11 @@ char* getDescriptor(SemanticType* type) {
     if (type->SemanticClass == NULL || type->SemanticClass->classJvmName == NULL)
         return NULL;
 
-    char* name = type->SemanticClass->classJvmName;
+    char* name = type->semanticClass->classJvmName;
     int size = strlen(name) + 3;
     char* descriptor = malloc(size);
 
-    snprintf(descriptor, size, "L%s", name);
+    snprintf(descriptor, size, "L%s;", name);
 
     return descriptor;    
 }
