@@ -243,6 +243,8 @@ int registerClass(SemanticProgram* semantic, ClassDeclNode* classDecl) {
     SemanticClass* semanticClass = calloc(1, sizeof(SemanticClass));
 
     semanticClass->classDecl = classDecl;
+    semanticClass->classJvmName = classDecl->id;
+    semanticClass->instanceType = SemanticTypeClass;
 
     if (!mapInsert(&semantic->classes, classDecl->id, semanticClass)) {
         free(semanticClass);
@@ -351,6 +353,8 @@ class A {
 // ЭТАПЫ
 
 int octavia_stage1(SemanticProgram* semantic) {
+    if (!registerBaseClass(semantic))
+        return 0;
 
     int success = 1;
 
@@ -438,7 +442,7 @@ void octavia_stock(SemanticProgram* semantic) { //semantic_free
 // ---- Реализация функций для ConstantsTable ----
 
 uint16_t add_CT(ConstantsTable* table, JvmConstant* constant) {
-    uint16_t index = 0;
+    uint16_t i = 0;
     for (;i < arrlen(table->values); i++) {
         if (equalsJC(table->value[i], constant))
             break;
