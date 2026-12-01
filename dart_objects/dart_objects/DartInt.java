@@ -4,7 +4,7 @@ public class DartInt extends DartNum {
 
     private final long value;
 
-    DartInt(long value) {
+    public DartInt(long value) {
         this.value = value;
     }
 

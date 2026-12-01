@@ -5,7 +5,7 @@ import java.util.Objects;
 
 public abstract class DartNum extends DartObject {
 
-    DartNum() {}
+    public DartNum() {}
 
     abstract double doubleValue();
 
@@ -30,37 +30,12 @@ public abstract class DartNum extends DartObject {
 
 
     public DartInt compareTo(DartNum other) {
-        if (bothInts(other)) {
-            long leftNumber = asLong();
-            long rightNumber = other.asLong();
+        double compare = compareForOperator(other);
 
-            if (leftNumber < rightNumber)
-                return new DartInt(-1L);
-            else if (leftNumber > rightNumber)
-                return new DartInt(1L);
+        if(Double.isNaN(compare) || compare == 0.0)
+            return new DartInt(Double.compare(doubleValue(), other.doubleValue()));
 
-            return new DartInt(0L);
-        }
-
-        double leftNumber = doubleValue();
-        double rightNumber = other.doubleValue();
-
-        // if (Double.isNaN(leftNumber) || Double.isNaN(rightNumber))
-        //      return Double.NaN;
-
-        if (!Double.isInfinite(leftNumber) && !Double.isInfinite(rightNumber)) {
-            if (this instanceof DartInt)
-                return new DartInt(BigDecimal.valueOf(asLong()).compareTo(new BigDecimal(rightNumber)));
-            if (other instanceof DartInt)
-                return new DartInt(new BigDecimal(leftNumber).compareTo(BigDecimal.valueOf(other.asLong())));
-        }
-
-        if (leftNumber < rightNumber)
-            return new DartInt(-1L);
-        else if (leftNumber > rightNumber)
-            return new DartInt(1L);
-
-        return new DartInt(0L);
+        return new DartInt((long) compare);
     }
 
 
@@ -165,28 +140,63 @@ public abstract class DartNum extends DartObject {
     }
 
     public DartBool numEqual(DartObject other) {
-        return new DartBool(other instanceof DartNum && compareTo((DartNum) other).longValue() == 0);
+        return new DartBool(other instanceof DartNum && compareForOperator((DartNum) other) == 0);
     }
 
     public DartBool less(DartNum other) {
-        return new DartBool(compareTo(other).longValue() < 0);
+        return new DartBool(compareForOperator(other) < 0);
     }
 
     public DartBool lessOrEqual(DartNum other) {
-        return  new DartBool(compareTo(other).longValue() <= 0);
+        return new DartBool(compareForOperator(other) <= 0);
     }
 
     public DartBool great(DartNum other) {
-        return  new DartBool(compareTo(other).longValue() > 0);
+        return new DartBool(compareForOperator(other) > 0);
     }
 
     public DartBool greatOrEqual(DartNum other) {
-        return  new DartBool(compareTo(other).longValue() >= 0);
+        return new DartBool(compareForOperator(other) >= 0);
     }
 
 
 
     // вспомогательные методы
+
+    private double compareForOperator(DartNum other) {
+        if (bothInts(other)) {
+            long leftNumber = asLong();
+            long rightNumber = other.asLong();
+
+            if (leftNumber < rightNumber)
+                return -1L;
+            else if (leftNumber > rightNumber)
+                return 1L;
+
+            return 0L;
+        }
+
+        double leftNumber = doubleValue();
+        double rightNumber = other.doubleValue();
+
+         if (Double.isNaN(leftNumber) || Double.isNaN(rightNumber))
+              return Double.NaN;
+
+        if (!Double.isInfinite(leftNumber) && !Double.isInfinite(rightNumber)) {
+            if (this instanceof DartInt)
+                return BigDecimal.valueOf(asLong()).compareTo(new BigDecimal(rightNumber));
+            if (other instanceof DartInt)
+                return new BigDecimal(leftNumber).compareTo(BigDecimal.valueOf(other.asLong()));
+        }
+
+        if (leftNumber < rightNumber)
+            return -1L;
+        else if (leftNumber > rightNumber)
+            return 1L;
+
+        return 0L;
+    }
+
 
     private boolean bothInts(DartNum other) {
         return this instanceof DartInt && other instanceof DartInt;
