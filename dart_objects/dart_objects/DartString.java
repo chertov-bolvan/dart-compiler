@@ -1,7 +1,6 @@
 package dart_objects;
 
 import java.util.Objects;
-import java.util.Random;
 
 public class DartString extends DartObject {
 
@@ -13,6 +12,14 @@ public class DartString extends DartObject {
 
     public String getValue() {
         return value;
+    }
+
+    public void set(DartString value) {
+        this.value = value.value;
+    }
+
+    public void set(String value) {
+        this.value = value;
     }
 
 

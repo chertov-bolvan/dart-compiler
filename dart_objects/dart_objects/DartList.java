@@ -12,6 +12,11 @@ public class DartList extends DartObject {
         values.addAll(list);
     }
 
+    public void set(ArrayList<DartObject> other) {
+        values.clear();
+        values.addAll(other);
+    }
+
 
     // геттеры
 

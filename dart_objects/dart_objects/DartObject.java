@@ -14,6 +14,14 @@ public class DartObject {
         return this;
     }
 
+    public void set(Object other) {
+        this.obj = other;
+    }
+
+    public void set(DartObject other) {
+        this.obj = other;
+    }
+
 
     public DartString dartToString() {
         return new DartString("Instance of '" + getClass().getSimpleName() + "'");
@@ -21,12 +29,12 @@ public class DartObject {
 
 
     public DartInt dartHashCode() {
-        return new DartInt(this.hashCode());
+        return new DartInt(obj.hashCode());
     }
 
     //операторы
     // я дединсайд я мертв внутри
     public DartBool equal(DartObject other) {
-        return new DartBool(this.equals(other));
+        return new DartBool(obj.equals(other));
     }
 }
