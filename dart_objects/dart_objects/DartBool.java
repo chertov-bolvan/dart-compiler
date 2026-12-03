@@ -14,6 +14,18 @@ public class DartBool extends DartObject{
         return value;
     }
 
+
+    public DartBool and(DartBool other) {
+        return new DartBool(this.value && other.value);
+    }
+
+    public DartBool or(DartBool other) {
+        return new DartBool(this.value || other.value);
+    }
+
+
+
+
     @Override
     public DartInt dartHashCode() {
         return new DartInt(Objects.hash(value));
