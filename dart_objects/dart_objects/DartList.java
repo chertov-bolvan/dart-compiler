@@ -113,6 +113,10 @@ public class DartList extends DartObject {
         return new DartInt(Objects.hash(values));
     }
 
+    @Override
+    public DartBool equal(DartObject other) {
+        return new DartBool(this == other);
+    }
 
 
     // вспомогательные методы

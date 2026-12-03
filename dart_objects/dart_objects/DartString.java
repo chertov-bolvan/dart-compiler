@@ -76,4 +76,23 @@ public class DartString extends DartObject {
     public DartInt dartHashCode() {
         return new DartInt(Objects.hash(value));
     }
+
+    @Override
+    public DartBool equal(DartObject other) {
+        if (!(other instanceof DartString))
+            return new DartBool(false);
+
+        char[] str1 = value.toCharArray();
+        char[] str2 = String.valueOf(other).toCharArray();
+
+        if (str1.length != str2.length)
+            return new DartBool(false);
+
+        for (int i = 0; i < str1.length; i++) {
+            if (str1[i] != str2[i])
+                return new DartBool(false);
+        }
+
+        return new DartBool(true);
+    }
 }

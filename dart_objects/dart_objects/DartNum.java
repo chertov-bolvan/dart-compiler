@@ -139,7 +139,8 @@ public abstract class DartNum extends DartObject {
         return new DartDouble(-doubleValue());
     }
 
-    public DartBool numEqual(DartObject other) {
+    @Override
+    public DartBool equal(DartObject other) {
         return new DartBool(other instanceof DartNum && compareForOperator((DartNum) other) == 0);
     }
 
