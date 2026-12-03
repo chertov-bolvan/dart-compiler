@@ -1,10 +1,11 @@
 package dart_objects;
 
 import java.util.Objects;
+import java.util.Random;
 
 public class DartString extends DartObject {
 
-    private final String value;
+    private String value;
 
     public DartString(String value) {
         this.value = value;
@@ -64,17 +65,26 @@ public class DartString extends DartObject {
     }
 
 
+    // операторы
+    // *
+    public DartString mulNewString(DartInt times) {
 
-
-
-    @Override
-    public DartString dartToString() {
-        return this;
+        return new DartString(value.repeat((int) times.longValue()));
     }
 
-    @Override
-    public DartInt dartHashCode() {
-        return new DartInt(Objects.hash(value));
+    // *=
+    public void mulString(DartInt times) {
+        value = value.repeat((int) times.longValue());
+    }
+
+    // +
+    public DartString addNewString(DartString other) {
+        return new DartString(value + other.value);
+    }
+
+    // +=
+    public void addString(DartString other) {
+        value += other.value;
     }
 
     @Override
@@ -95,4 +105,25 @@ public class DartString extends DartObject {
 
         return new DartBool(true);
     }
+
+
+    public DartString get(DartInt index) {
+        int i = (int) index.longValue();
+        String str = String.valueOf(value.toCharArray()[i]);
+
+        return new DartString(str);
+    }
+
+
+
+    @Override
+    public DartString dartToString() {
+        return this;
+    }
+
+    @Override
+    public DartInt dartHashCode() {
+        return new DartInt(Objects.hash(value));
+    }
+
 }
