@@ -10,7 +10,11 @@ public class DartObject {
         this.obj = other;
     }
 
-    public DartObject getObject() {
+    public Object getObject() {
+        return obj;
+    }
+
+    public DartObject get() {
         return this;
     }
 
@@ -19,7 +23,7 @@ public class DartObject {
     }
 
     public void set(DartObject other) {
-        this.obj = other;
+        this.obj = other.obj;
     }
 
 
@@ -35,6 +39,6 @@ public class DartObject {
     //операторы
     // я дединсайд я мертв внутри
     public DartBool equal(DartObject other) {
-        return new DartBool(obj.equals(other));
+        return new DartBool(obj.equals(other.obj));
     }
 }
