@@ -14,7 +14,7 @@ public class DartBool extends DartObject{
         return value;
     }
 
-
+    //операторы
     public DartBool and(DartBool other) {
         return new DartBool(this.value && other.value);
     }

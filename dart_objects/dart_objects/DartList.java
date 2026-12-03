@@ -6,6 +6,7 @@ import java.util.Objects;
 public class DartList extends DartObject {
     private final ArrayList<DartObject> values = new ArrayList<>();
 
+    public DartList() {}
 
     public DartList(ArrayList<DartObject> list) {
         values.addAll(list);
@@ -76,15 +77,6 @@ public class DartList extends DartObject {
 
 
 
-
-    public DartObject get(DartInt index) {
-        return values.get(checkIndex(index));
-    }
-
-    public void set(DartInt index, DartObject value) {
-        values.set(checkIndex(index), value);
-    }
-
     public void add(DartObject value) {
         values.add(value);
     }
@@ -94,11 +86,44 @@ public class DartList extends DartObject {
     }
 
     public DartObject removeAt(DartInt index) {
+        checkIndex(index);
         return values.remove(checkIndex(index));
     }
 
     public DartObject removeLast() {
         return values.removeLast();
+    }
+
+
+    //операторы
+    // +=
+    public void addList(DartList other) {
+        values.addAll(other.values);
+    }
+
+    // +
+    public DartList addNewList(DartList other) {
+        DartList list = new DartList();
+        list.values.addAll(values);
+        list.values.addAll(other.values);
+        return list;
+    }
+
+    @Override
+    public DartBool equal(DartObject other) {
+        return new DartBool(this == other);
+    }
+
+    // []
+    public DartObject get(DartInt index) {
+        checkIndex(index);
+        return values.get(checkIndex(index));
+    }
+
+    // []=
+    public void set(DartInt index, DartObject value) {
+        checkIndex(index);
+        values.set(checkIndex(index), value);
     }
 
 
@@ -113,10 +138,6 @@ public class DartList extends DartObject {
         return new DartInt(Objects.hash(values));
     }
 
-    @Override
-    public DartBool equal(DartObject other) {
-        return new DartBool(this == other);
-    }
 
 
     // вспомогательные методы

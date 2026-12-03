@@ -24,6 +24,7 @@ public class DartObject {
         return new DartInt(this.hashCode());
     }
 
+    //операторы
     // я дединсайд я мертв внутри
     public DartBool equal(DartObject other) {
         return new DartBool(this.equals(other));
