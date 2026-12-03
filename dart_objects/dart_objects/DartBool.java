@@ -4,7 +4,7 @@ import java.util.Objects;
 
 public class DartBool extends DartObject{
 
-    private final boolean value;
+    private boolean value;
 
     public DartBool(boolean value) {
         this.value = value;
@@ -13,6 +13,27 @@ public class DartBool extends DartObject{
     public boolean getValue() {
         return value;
     }
+
+    public void set(boolean other) {
+        value = other;
+    }
+
+    public void set(DartBool other) {
+        value = other.value;
+    }
+
+
+    //операторы
+    public DartBool and(DartBool other) {
+        return new DartBool(this.value && other.value);
+    }
+
+    public DartBool or(DartBool other) {
+        return new DartBool(this.value || other.value);
+    }
+
+
+
 
     @Override
     public DartInt dartHashCode() {

@@ -4,7 +4,7 @@ import java.util.Objects;
 
 public class DartString extends DartObject {
 
-    private final String value;
+    private String value;
 
     public DartString(String value) {
         this.value = value;
@@ -12,6 +12,14 @@ public class DartString extends DartObject {
 
     public String getValue() {
         return value;
+    }
+
+    public void set(DartString value) {
+        this.value = value.value;
+    }
+
+    public void set(String value) {
+        this.value = value;
     }
 
 
@@ -64,6 +72,54 @@ public class DartString extends DartObject {
     }
 
 
+    // операторы
+    // *
+    public DartString mulNewString(DartInt times) {
+
+        return new DartString(value.repeat((int) times.longValue()));
+    }
+
+    // *=
+    public void mulString(DartInt times) {
+        value = value.repeat((int) times.longValue());
+    }
+
+    // +
+    public DartString addNewString(DartString other) {
+        return new DartString(value + other.value);
+    }
+
+    // +=
+    public void addString(DartString other) {
+        value += other.value;
+    }
+
+    @Override
+    public DartBool equal(DartObject other) {
+        if (!(other instanceof DartString))
+            return new DartBool(false);
+
+        char[] str1 = value.toCharArray();
+        char[] str2 = String.valueOf(other).toCharArray();
+
+        if (str1.length != str2.length)
+            return new DartBool(false);
+
+        for (int i = 0; i < str1.length; i++) {
+            if (str1[i] != str2[i])
+                return new DartBool(false);
+        }
+
+        return new DartBool(true);
+    }
+
+
+    public DartString get(DartInt index) {
+        int i = (int) index.longValue();
+        String str = String.valueOf(value.toCharArray()[i]);
+
+        return new DartString(str);
+    }
 
 
 
@@ -76,4 +132,5 @@ public class DartString extends DartObject {
     public DartInt dartHashCode() {
         return new DartInt(Objects.hash(value));
     }
+
 }

@@ -9,6 +9,11 @@ public abstract class DartNum extends DartObject {
 
     abstract double doubleValue();
 
+    public abstract void set(DartNum value);
+    public abstract void set(long value);
+    public abstract void set(double value);
+
+
     public DartInt toInt() {
         double value = doubleValue();
         if (Double.isNaN(value) || Double.isInfinite(value))
@@ -139,7 +144,8 @@ public abstract class DartNum extends DartObject {
         return new DartDouble(-doubleValue());
     }
 
-    public DartBool numEqual(DartObject other) {
+    @Override
+    public DartBool equal(DartObject other) {
         return new DartBool(other instanceof DartNum && compareForOperator((DartNum) other) == 0);
     }
 

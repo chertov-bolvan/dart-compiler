@@ -2,10 +2,29 @@ package dart_objects;
 
 public class DartInt extends DartNum {
 
-    private final long value;
+    private long value;
 
     public DartInt(long value) {
         this.value = value;
+    }
+
+    @Override
+    public void set(DartNum value) {
+        if (value instanceof DartDouble) {
+            throw new IllegalArgumentException("A value of type 'double' can't be assigned to a variable of type 'int'.\n" +
+                    "Try changing the type of the variable, or casting the right-hand type to 'int'.");
+        }
+
+        this.value = ((DartInt) value).value;
+    }
+
+    public void set(long value) {
+        this.value = value;
+    }
+
+    public void set(double value) {
+        throw new IllegalArgumentException("A value of type 'double' can't be assigned to a variable of type 'int'.\n" +
+                "Try changing the type of the variable, or casting the right-hand type to 'int'.");
     }
 
 
