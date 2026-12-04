@@ -579,7 +579,7 @@ char* getDescriptor(SemanticType* type) {
     if (type->type == SemanticTypeVoid)
         return strdup("V");
 
-    if (type->SemanticClass == NULL || type->SemanticClass->classJvmName == NULL)
+    if (type->semanticClass == NULL || type->semanticClass->classJvmName == NULL)
         return NULL;
 
     char* name = type->semanticClass->classJvmName;
