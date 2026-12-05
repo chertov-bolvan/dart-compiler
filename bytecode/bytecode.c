@@ -41,14 +41,29 @@ void compileClass(SemanticClass* semanticClass) {
     appendTwoByte_BC(file, 2); // этот класс
     appendTwoByte_BC(file, 4); // родительский класс
     appendTwoByte_BC(file, 0); // кол-во интерфейсов
+
+    // поля
+    Map* fields = &semanticProgram->fields;
+    size_t fieldsCount = mapSize(fields);
+    appendTwoByte_BC(file, fieldsCount);
+    for (size_t i = 0; i < fieldsCount; i++) 
+        compileField(file, mapValueAt(fields, i));
+
+    // методы
+    Map* methods = &semanticProgram->methods;
+    size_t methodsCount = mapSize(methods);
+    appendTwoByte_BC(file, methodsCount);
+    for (size_t i = 0; i < methodsCount; i++) 
+        compileMethod(file, mapValueAt(methods, i));
+
     //---временно для тестов---
     appendTwoByte_BC(file, 0); // кол-во полей
     appendTwoByte_BC(file, 0); // кол-во методов
     //------
+
     appendTwoByte_BC(file, 0); // кол-во атрибутов
 
     fclose(file);
-
 }
 
 void compileField(FILE* file, SemanticVar* semanticVar) {
