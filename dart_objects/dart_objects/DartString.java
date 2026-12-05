@@ -115,7 +115,7 @@ public class DartString extends DartObject {
 
 
     public DartString get(DartInt index) {
-        int i = (int) index.longValue();
+        int i = checkIndex(index);
         String str = String.valueOf(value.toCharArray()[i]);
 
         return new DartString(str);
@@ -133,4 +133,20 @@ public class DartString extends DartObject {
         return new DartInt(Objects.hash(value));
     }
 
+
+    // вспомогательные методы
+    private int checkIndex(DartInt index) {
+        long value = index.longValue();
+
+        if (value < 0 || value >= this.value.length()) {
+            if (this.value.length() == 0)
+                throw new IllegalArgumentException("RangeError (index): Invalid value: Valid value range is empty: " + value);
+            if (this.value.length() == 1)
+                throw new IllegalArgumentException("RangeError (index): Invalid value: Only valid value is 0: " + value);
+
+            throw new IllegalArgumentException("RangeError (index): Invalid value: Not in inclusive range 0.." + (this.value.length() - 1) + ": " + value);
+        }
+
+        return (int) value;
+    }
 }
