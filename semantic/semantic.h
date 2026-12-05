@@ -91,6 +91,9 @@ typedef struct SemanticFunc {
 } SemanticFunc;
 
 
+struct JvmConstant;
+
+
 typedef struct ConstantsTable {
     JvmConstant* values = NULL;
 
@@ -99,12 +102,12 @@ typedef struct ConstantsTable {
     char* getDescriptor(SemanticType* type); 
 
     uint16_t add_CT(ConstantsTable* table, JvmConstant* constant);
-    uint16_t addUtf8_CT(char* str);
-    uint16_t addClass_CT(char* className);
-    uint16_t addStr_CT(char* strConstant);
-    uint16_t addNt_CT(char* name, char* descriptor);
-    uint16_t addFref_CT(char* className, char* name, char* descriptor);
-    uint16_t addMref_CT(char* className, char* name, char* descriptor);
+    uint16_t addUtf8_CT(ConstantsTable* table, char* str);
+    uint16_t addClass_CT(ConstantsTable* table, char* className);
+    uint16_t addStr_CT(ConstantsTable* table, char* strConstant);
+    uint16_t addNt_CT(ConstantsTable* table, char* name, char* descriptor);
+    uint16_t addFref_CT(ConstantsTable* table, char* className, char* name, char* descriptor);
+    uint16_t addMref_CT(ConstantsTable* table, char* className, char* name, char* descriptor);
 
 
 typedef enum JvmConstantType {
