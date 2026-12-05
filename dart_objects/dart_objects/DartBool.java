@@ -32,7 +32,10 @@ public class DartBool extends DartObject{
         return new DartBool(this.value || other.value);
     }
 
-
+    @Override
+    public DartBool equal(DartObject other) {
+        return new DartBool(other instanceof DartBool && value == ((DartBool) other).value);
+    }
 
 
     @Override
