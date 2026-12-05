@@ -10,6 +10,44 @@ void compileProgram(SemanticProgram* semanticProgram) {
 }
 
 void compileClass(SemanticClass* semanticClass) {
+    char* className = semanticClass->classJvmName;
+    ClassDeclNode* classDecl = semanticClass->classDecl;
+
+    size_t fileNameSize = strlen(className) + sizeof(".class");
+    char* fileName = malloc(fileNameSize);
+
+    snprintf(fileName, fileNameSize, "%s.class", className);
+
+    FILE* file = fopen(fileName, "wb");
+    if (file == NULL) {
+        free(fileName);
+        return;
+    }
+
+    appendFourByte_BC(file, 0xCAFEBABE);
+    appendTwoByte_BC(file, MINOR_VERSION);
+    appendTwoByte_BC(file, MAJOR_VERSION);
+
+
+    //---временно для тестов---
+    appendTwoByte_BC(file, 5);
+    constUtf8(file, className);
+    constClass(file, 1);
+    constUtf8(file, "dart_objects/DartObject");
+    constClass(file, 3);
+    //------
+
+    appendTwoByte_BC(file, ACC_PUBLIC | ACC_SUPER);
+    appendTwoByte_BC(file, 2); // этот класс
+    appendTwoByte_BC(file, 4); // родительский класс
+    appendTwoByte_BC(file, 0); // кол-во интерфейсов
+    //---временно для тестов---
+    appendTwoByte_BC(file, 0); // кол-во полей
+    appendTwoByte_BC(file, 0); // кол-во методов
+    //------
+    appendTwoByte_BC(file, 0); // кол-во атрибутов
+
+    fclose(file);
 
 }
 

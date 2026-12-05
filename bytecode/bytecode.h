@@ -156,7 +156,7 @@ void appendFourByte_BC(FILE* file, uint32_t value);
 void appendEightByte_BC(FILE* file, uint64_t value);
 
 
-typedef struct Bytes {
+struct Bytes {
     uint8_t* values;
 };
 
