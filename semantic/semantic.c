@@ -1,3 +1,6 @@
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #include "semantic.h"
 
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
@@ -379,6 +382,156 @@ int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFu
     return success;
 }
 
+
+int resolveGlobalVarTypes(SemanticProgram* semantic) {
+    int success = 1;
+
+    for (TopLevelDeclNode* node = semantic->program->topLevelDeclNode; node != NULL; node = node->next) {
+        if (node->type == TopLevelVarDeclType) {
+            VarDeclNode* varDecl = node->varDeclNode;
+
+            if (varDecl->type != NULL) {
+                SemanticType* varType = resolveType(semantic, varDecl->type, 0);
+                
+                if (varType == NULL) {
+                    success = 0;
+                    continue;
+                }
+
+                for (VarDeclaratorNode* varDeclarator = varDecl->declarators; varDeclarator != NULL; varDeclarator = varDeclarator->next) {
+                    SemanticVar* semanticVar = mapGet(&semantic->globalVars, varDeclarator->id);
+
+                    semanticVar->type = varType;
+                }
+            }
+            
+        }
+    }
+
+    return success;
+}
+
+
+const char* primitiveLiteralTypeName(ExprNode* expr) {
+    if (expr == NULL) {
+        return NULL;
+    }
+
+    if (expr->type == UminusType) {
+        expr = expr->right;
+
+        if (expr->type != IntType && expr->type != DoubleType) {
+            return NULL;
+        }
+    }
+
+    switch (expr->type) {
+        case IntType:
+            return "int";
+        case DoubleType:
+            return "double";
+        case BoolType:
+            return "bool";
+        case StringType:
+            return "String";
+        default:
+            return NULL;
+    }
+}
+
+
+char* declaredTypeToString(TypeNode* type) {
+    size_t listDepth = 0;
+
+    while (type != NULL && type->type == ListTType) {
+        listDepth++;
+        type = type->innerType;
+    }
+
+    char* name = "unknown";
+
+    if (type != NULL) {
+        if (type->type == VoidTType) {
+            name = "void";
+        }
+        else if (type->type == IdTType && type->id != NULL) {
+            name = type->id;
+        }
+    }
+
+    size_t length = strlen(name);
+
+    if (listDepth > (SIZE_MAX - length - 1) / 6) {
+        return NULL;
+    }
+
+    char* result = malloc(6 * listDepth + length + 1);
+    if (result == NULL) {
+        return NULL;
+    }
+
+    char* temp = result;
+    for (size_t i = 0; i < listDepth; i++) {
+        memcpy(temp, "List<", 5);
+        temp += 5;
+    }
+
+    memcpy(temp, name, length);
+    temp += length;
+
+    memset(temp, '>', listDepth);
+    temp += listDepth;
+    *temp = '\0';
+
+    return result;
+}
+
+
+int checkLiteralInitializer(SemanticProgram* semantic, SemanticVar* semanticVar) {
+    if (semanticVar->declType != NULL && semanticVar->type == NULL) {
+        return 0;
+    }
+
+    ExprNode* initExpr = semanticVar->varDecl->init;
+
+    const char* literalTypeName = primitiveLiteralTypeName(initExpr);
+    if (literalTypeName == NULL) {
+        return 1;
+    }
+
+    SemanticClass* literalClass = mapGet(&semantic->baseClasses, literalTypeName);
+
+    if (semanticVar->declType == NULL) {
+        semanticVar->type = getSemanticType(semantic, literalClass->instanceType, literalClass, NULL);
+        
+        return 1;
+    }
+
+    if (literalClass->instanceType == SemanticTypeInt && 
+        semanticVar->type->type == SemanticTypeDouble && 
+        (initExpr->type == IntType || 
+            (initExpr->type == UminusType && 
+            !initExpr->right->insideParens))) {
+        return 1;
+    }
+
+    for (SemanticClass* semanticClass = literalClass; semanticClass != NULL; semanticClass = semanticClass->parent) {
+        if (semanticClass == semanticVar->type->semanticClass) {
+            return 1;
+        } 
+    }
+
+    char* typeName = declaredTypeToString(semanticVar->declType);
+    const char* displayTypeName = typeName != NULL ? typeName : "ERROR";
+
+    fprintf(stderr, "A value of type '%s' can't be assigned to a variable of type '%s'. Try changing the type of the variable, or casting the right-hand type to '%s'.\n", literalTypeName, displayTypeName, displayTypeName);
+
+    free(typeName);
+
+    return 0;
+}
+
+
 // вспомогательный функции работы с классами dart
 
 int registerBaseClass(SemanticProgram* semantic) {
@@ -426,7 +579,7 @@ char* getDescriptor(SemanticType* type) {
     if (type->type == SemanticTypeVoid)
         return strdup("V");
 
-    if (type->SemanticClass == NULL || type->SemanticClass->classJvmName == NULL)
+    if (type->semanticClass == NULL || type->semanticClass->classJvmName == NULL)
         return NULL;
 
     char* name = type->semanticClass->classJvmName;
@@ -517,6 +670,16 @@ int octavia_stage2(SemanticProgram* semantic) {
         SemanticFunc* semanticFunc = mapValueAt(&semantic->functions, i);
 
         if (!resolveFunctionSignature(semantic, semanticFunc)) {
+            success = 0;
+        }
+    }
+
+    success = resolveGlobalVarTypes(semantic) && success;
+
+    for (size_t i = 0; i < mapSize(&semantic->globalVars); i++) {
+        SemanticVar* semanticVar = mapValueAt(&semantic->globalVars, i);
+
+        if (!checkLiteralInitializer(semantic, semanticVar)) {
             success = 0;
         }
     }
