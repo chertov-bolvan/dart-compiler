@@ -9,10 +9,6 @@ public abstract class DartNum extends DartObject {
 
     abstract double doubleValue();
 
-    public abstract void set(DartNum value);
-    public abstract void set(long value);
-    public abstract void set(double value);
-
 
     public DartInt toInt() {
         double value = doubleValue();

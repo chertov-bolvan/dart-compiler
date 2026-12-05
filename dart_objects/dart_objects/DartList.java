@@ -12,10 +12,6 @@ public class DartList extends DartObject {
         values.addAll(list);
     }
 
-    public void set(ArrayList<DartObject> other) {
-        values.clear();
-        values.addAll(other);
-    }
 
 
     // геттеры
@@ -101,11 +97,6 @@ public class DartList extends DartObject {
 
 
     //операторы
-    // +=
-    public void addList(DartList other) {
-        values.addAll(other.values);
-    }
-
     // +
     public DartList addNewList(DartList other) {
         DartList list = new DartList();
@@ -121,13 +112,11 @@ public class DartList extends DartObject {
 
     // []
     public DartObject get(DartInt index) {
-        checkIndex(index);
         return values.get(checkIndex(index));
     }
 
     // []=
     public void set(DartInt index, DartObject value) {
-        checkIndex(index);
         values.set(checkIndex(index), value);
     }
 

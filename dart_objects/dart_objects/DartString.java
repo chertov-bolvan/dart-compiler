@@ -4,7 +4,7 @@ import java.util.Objects;
 
 public class DartString extends DartObject {
 
-    private String value;
+    private final String value;
 
     public DartString(String value) {
         this.value = value;
@@ -12,14 +12,6 @@ public class DartString extends DartObject {
 
     public String getValue() {
         return value;
-    }
-
-    public void set(DartString value) {
-        this.value = value.value;
-    }
-
-    public void set(String value) {
-        this.value = value;
     }
 
 
@@ -75,13 +67,7 @@ public class DartString extends DartObject {
     // операторы
     // *
     public DartString mulNewString(DartInt times) {
-
         return new DartString(value.repeat((int) times.longValue()));
-    }
-
-    // *=
-    public void mulString(DartInt times) {
-        value = value.repeat((int) times.longValue());
     }
 
     // +
@@ -89,10 +75,6 @@ public class DartString extends DartObject {
         return new DartString(value + other.value);
     }
 
-    // +=
-    public void addString(DartString other) {
-        value += other.value;
-    }
 
     @Override
     public DartBool equal(DartObject other) {
