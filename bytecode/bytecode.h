@@ -3,7 +3,7 @@
 // Потом нормально подключить
 #include <stdio.h>
 #include "semantic.h"
-#include "std_ds.h"
+#include "stb_ds.h"
 
 
 // версия джава
@@ -20,14 +20,14 @@
 #define ACC_ABSTRACT    0x0400
 
 
-struct Bytes;
+typedef struct Bytes Bytes;
 
 void compileProgram(SemanticProgram* semanticProgram);
 void compileClass(SemanticClass* semanticClass);
 void compileField(FILE* file, SemanticVar* semanticVar);
 void compileMethod(FILE* file, SemanticFunc* semanticFunc);
 void compileMethodBody(FILE* file, SemanticFunc* SemanticFunc);
-void compileStmnt(Bytes* bytes, SemanticStmnt* semanticStmnt);
+//void compileStmnt(Bytes* bytes, SemanticStmnt* semanticStmnt);
 void compileExpr(Bytes* bytes, StmtNode* stmt);
 
 
@@ -157,8 +157,8 @@ void appendEightByte_BC(FILE* file, uint64_t value);
 
 
 typedef struct Bytes {
-    uint8_t* values = NULL;
-} Bytes;
+    uint8_t* values;
+};
 
 // возращает текущее кол-во байт в буфере
 int size_B(Bytes bytes);
