@@ -1,6 +1,45 @@
 #include "bytecode.h"
 
 
+void compileProgram(SemanticProgram* semanticProgram) {
+    Map* classes = &semanticProgram->classes;
+
+    for (size_t i = 0; i < mapSize(classes); i++) {
+        compileClass(mapValueAt(classes, i));
+    }
+}
+
+void compileClass(SemanticClass* semanticClass) {
+
+}
+
+void compileField(FILE* file, SemanticVar* semanticVar) {
+
+}
+
+void compileMethod(FILE* file, SemanticFunc* semanticFunc) {
+
+}
+
+void compileMethodBody(FILE* file, SemanticFunc* SemanticFunc) {
+
+}
+
+//void compileStmnt(Bytes* bytes, SemanticStmnt* semanticStmnt);
+
+void compileExpr(Bytes* bytes, StmtNode* stmt) {
+
+}
+
+
+
+
+
+
+
+
+
+
 // запись в файл строки в utf8
 void constUtf8(FILE* file, char* str) {
     int lenStr = strlen(str);
