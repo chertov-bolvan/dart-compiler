@@ -8,7 +8,7 @@
 
 // версия джава
 #define MINOR_VERSION 0x0000
-#define MAJOR_VERSION 0x0031
+#define MAJOR_VERSION 0x0044
 
 
 // Модификаторы доступа к классам и свойствам
