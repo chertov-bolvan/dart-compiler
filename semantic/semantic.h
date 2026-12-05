@@ -2,6 +2,7 @@
 
 // потом нормально заинклюдить
 #include "string.h"
+#include <stdint.h>
 #include "../map/map.h"
 #include "../parser/nodes/global/global_nodes.h"
 
@@ -91,17 +92,17 @@ typedef struct SemanticFunc {
 } SemanticFunc;
 
 
-struct JvmConstant;
+typedef struct JvmConstant JvmConstant;
 
 
 typedef struct ConstantsTable {
-    JvmConstant* values = NULL;
+    JvmConstant* values;
 
 } ConstantsTable;
 
     char* getDescriptor(SemanticType* type); 
 
-    uint16_t add_CT(ConstantsTable* table, JvmConstant* constant);
+    uint16_t add_CT(ConstantsTable* table, JvmConstant constant);
     uint16_t addUtf8_CT(ConstantsTable* table, char* str);
     uint16_t addClass_CT(ConstantsTable* table, char* className);
     uint16_t addStr_CT(ConstantsTable* table, char* strConstant);
@@ -123,17 +124,17 @@ typedef enum JvmConstantType {
 } JvmConstantType;
 
 
-typedef struct JvmConstant {
+struct JvmConstant {
     JvmConstantType type;
 
     char* utf8Value;
-    int32_t intValue = 0;
-    int64_t longValue = 0;
-    double doubleValue = 0;
-    uint16_t constNum1 = 0;
-    uint16_t constNum2 = 0;
+    int32_t intValue;
+    int64_t longValue;
+    double doubleValue;
+    uint16_t constNum1;
+    uint16_t constNum2;
 
-} JvmConstant;
+};
 
 JvmConstant utf8(char* str);
 JvmConstant int32(int32_t value);
@@ -141,7 +142,7 @@ JvmConstant int64(int64_t value);
 JvmConstant double64(double value);
 JvmConstant str(uint16_t strConstNum);
 JvmConstant classConst(uint16_t classNameConstNum);
-JvmConstant nt(uint16_t nameConstNum, uint16_tdescriptorConstNum);
+JvmConstant nt(uint16_t nameConstNum, uint16_t descriptorConstNum);
 JvmConstant fref(uint16_t classConstNum, uint16_t ntConstNum);
 JvmConstant mref(uint16_t classConstNum, uint16_t ntConstNum);
 
