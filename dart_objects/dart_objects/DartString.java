@@ -100,7 +100,7 @@ public class DartString extends DartObject {
             return new DartBool(false);
 
         char[] str1 = value.toCharArray();
-        char[] str2 = String.valueOf(other).toCharArray();
+        char[] str2 = ((DartString) other).value.toCharArray();
 
         if (str1.length != str2.length)
             return new DartBool(false);
