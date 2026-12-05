@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "stb_ds.h"
 #include "semantic.h"
 
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
@@ -821,16 +822,18 @@ void octavia_stock(SemanticProgram* semantic) { //semantic_free
 
 // ---- Реализация функций для ConstantsTable ----
 
-uint16_t add_CT(ConstantsTable* table, JvmConstant* constant) {
+uint16_t add_CT(ConstantsTable* table, JvmConstant constant) {
     uint16_t i = 0;
     for (;i < arrlen(table->values); i++) {
-        if (equalsJC(table->value[i], constant))
+        if (equalsJC(table->values[i], constant))
             break;
     }
 
     if (i == arrlen(table->values))
         arrput(table->values, constant);
-
+    else if (constant.type == UTF8)
+        free(constant.utf8Value);
+    
     return i+1;
 }
 
