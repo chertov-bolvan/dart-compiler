@@ -93,7 +93,7 @@ void compileMethod(FILE* file, SemanticFunc* semanticFunc) {
     appendTwoByte_BC(file, semanticFunc->descriptorConstNum);
     appendTwoByte_BC(file, 1);
 
-    compileMethodBody(file, semanticFunc)
+    compileMethodBody(file, semanticFunc);
 
 }
 
@@ -104,7 +104,7 @@ void compileMethodBody(FILE* file, SemanticFunc* semanticFunc) {
     uint32_t codeLength = (uint32_t)size_B(code);
     uint32_t maxLocals = semanticFunc->isStatic ? 0 : 1;
 
-    appendTwoByte_BC(file);
+    appendTwoByte_BC(file, semanticFunc->owner->codeNameConstNum);
     appendFourByte_BC(file, 12 + codeLength);
     appendTwoByte_BC(file, 0);
     appendTwoByte_BC(file, maxLocals);
