@@ -70,9 +70,9 @@ void compileField(FILE* file, SemanticVar* semanticVar) {
     uint16_t flag = ACC_PUBLIC;
 
     if (semanticVar->isStatic)
-        flags |= ACC_STATIC;
+        flag |= ACC_STATIC;
 
-    if (semanticVar->modifier == FinalModifier || SemanticVar->modifier == ConstModifier)
+    if (semanticVar->modifier == FinalModifier || semanticVar->modifier == ConstModifier)
         flag |= ACC_FINAL;
 
     appendTwoByte_BC(file, flag);
