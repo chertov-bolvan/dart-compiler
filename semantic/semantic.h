@@ -51,6 +51,8 @@ typedef struct SemanticClass {
     Map namedConstructors;
     struct SemanticFunc* unnamedConstructor;
 
+    uint16_t codeNameConstNum;
+
     char* classJvmName;
     SemanticTypeEnum instanceType;
 
@@ -90,6 +92,9 @@ typedef struct SemanticFunc {
 
     struct FuncDeclNode* func;
     struct ConstructorDeclNode* constructor;
+
+    uint16_t nameConstNum;
+    uint16_t descriptorConstNum;
 
     Map parameters;
 } SemanticFunc;

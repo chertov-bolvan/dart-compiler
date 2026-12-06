@@ -83,11 +83,37 @@ void compileField(FILE* file, SemanticVar* semanticVar) {
 }
 
 void compileMethod(FILE* file, SemanticFunc* semanticFunc) {
+    uint16_t flag = ACC_PUBLIC;
+
+    if (semanticFunc->isStatic)
+        flag |= ACC_STATIC;
+
+    appendTwoByte_BC(file, flag);
+    appendTwoByte_BC(file, semanticFunc->nameConstNum);
+    appendTwoByte_BC(file, semanticFunc->descriptorConstNum);
+    appendTwoByte_BC(file, 1);
+
+    compileMethodBody(file, semanticFunc)
 
 }
 
-void compileMethodBody(FILE* file, SemanticFunc* SemanticFunc) {
+void compileMethodBody(FILE* file, SemanticFunc* semanticFunc) {
+    Bytes code = {0};
+    return_J(&code);
 
+    uint32_t codeLength = (uint32_t)size_B(code);
+    uint32_t maxLocals = semanticFunc->isStatic ? 0 : 1;
+
+    appendTwoByte_BC(file);
+    appendFourByte_BC(file, 12 + codeLength);
+    appendTwoByte_BC(file, 0);
+    appendTwoByte_BC(file, maxLocals);
+    appendFourByte_BC(file, codeLength);
+    write_B(code, file);
+    appendTwoByte_BC(file, 0);
+    appendTwoByte_BC(file, 0);
+
+    arrfree(code.values);
 }
 
 //void compileStmnt(Bytes* bytes, SemanticStmnt* semanticStmnt);
