@@ -43,22 +43,22 @@ void compileClass(SemanticClass* semanticClass) {
     appendTwoByte_BC(file, 0); // кол-во интерфейсов
 
     // поля
-    Map* fields = &semanticProgram->fields;
+    Map* fields = &semanticClass->fields;
     size_t fieldsCount = mapSize(fields);
     appendTwoByte_BC(file, fieldsCount);
     for (size_t i = 0; i < fieldsCount; i++) 
         compileField(file, mapValueAt(fields, i));
 
     // методы
-    Map* methods = &semanticProgram->methods;
+    Map* methods = &semanticClass->methods;
     size_t methodsCount = mapSize(methods);
     appendTwoByte_BC(file, methodsCount);
     for (size_t i = 0; i < methodsCount; i++) 
         compileMethod(file, mapValueAt(methods, i));
 
     //---временно для тестов---
-    appendTwoByte_BC(file, 0); // кол-во полей
-    appendTwoByte_BC(file, 0); // кол-во методов
+    //appendTwoByte_BC(file, 0); // кол-во полей
+    //appendTwoByte_BC(file, 0); // кол-во методов
     //------
 
     appendTwoByte_BC(file, 0); // кол-во атрибутов
@@ -67,6 +67,18 @@ void compileClass(SemanticClass* semanticClass) {
 }
 
 void compileField(FILE* file, SemanticVar* semanticVar) {
+    uint16_t flag = ACC_PUBLIC;
+
+    if (semanticVar->isStatic)
+        flags |= ACC_STATIC;
+
+    if (semanticVar->modifier == FinalModifier || SemanticVar->modifier == ConstModifier)
+        flag |= ACC_FINAL;
+
+    appendTwoByte_BC(file, flag);
+    appendTwoByte_BC(file, semanticVar->nameConstNum);
+    appendTwoByte_BC(file, semanticVar->descriptorConstNum);
+    appendTwoByte_BC(file, 0); // кол-во атрибутов
 
 }
 

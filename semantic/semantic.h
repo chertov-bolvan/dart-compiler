@@ -66,6 +66,9 @@ typedef struct SemanticVar {
     struct SemanticClass* owner;
     int isStatic;
 
+    uint16_t nameConstNum;
+    uint16_t descriptorConstNum;
+
     struct SemanticType* type;    
 } SemanticVar;
 
