@@ -6,6 +6,11 @@
 
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 
+ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType);
+ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
+
+
+
 void duplicateDefinition(const char* id) {
     fprintf(stderr, "The name '%s' is already defined.\n", id);
 }
@@ -247,6 +252,7 @@ int registerClass(SemanticProgram* semantic, ClassDeclNode* classDecl) {
     SemanticClass* semanticClass = calloc(1, sizeof(SemanticClass));
 
     semanticClass->classDecl = classDecl;
+    semanticClass->className = classDecl->id;
     semanticClass->classJvmName = classDecl->id;
     semanticClass->instanceType = SemanticTypeClass;
 
@@ -449,55 +455,8 @@ const char* getArithmeticOperator(ExprNodeType type) {
 }
 
 
-char* declaredTypeToString(TypeNode* type) {
-    size_t listDepth = 0;
-
-    while (type != NULL && type->type == ListTType) {
-        listDepth++;
-        type = type->innerType;
-    }
-
-    char* name = "unknown";
-
-    if (type != NULL) {
-        if (type->type == VoidTType) {
-            name = "void";
-        }
-        else if (type->type == IdTType && type->id != NULL) {
-            name = type->id;
-        }
-    }
-
-    size_t length = strlen(name);
-
-    if (listDepth > (SIZE_MAX - length - 1) / 6) {
-        return NULL;
-    }
-
-    char* result = malloc(6 * listDepth + length + 1);
-    if (result == NULL) {
-        return NULL;
-    }
-
-    char* temp = result;
-    for (size_t i = 0; i < listDepth; i++) {
-        memcpy(temp, "List<", 5);
-        temp += 5;
-    }
-
-    memcpy(temp, name, length);
-    temp += length;
-
-    memset(temp, '>', listDepth);
-    temp += listDepth;
-    *temp = '\0';
-
-    return result;
-}
-
-
-int isNumericPrimitive(const SemanticType* semanticType) {
-    return semanticType->type == SemanticTypeInt || semanticType->type == SemanticTypeDouble;
+int isNumericType(const SemanticType* semanticType, const SemanticClass* numClass) {
+    return semanticType->type == SemanticTypeInt || semanticType->type == SemanticTypeDouble || semanticType->semanticClass == numClass;
 }
 
 
@@ -508,129 +467,293 @@ SemanticType* getPrimitiveType(SemanticProgram* semantic, SemanticTypeEnum type)
 }
 
 
-SemanticType* resolvePrimitiveExpr(SemanticProgram* semantic, ExprNode* expr, int expectDouble, int* success) {
-    if (expr == NULL) {
-        return NULL;
+void globalCycle(TypeStep* step, SemanticVar* startVar) {
+    if (step->var != startVar) {
+        globalCycle(step->prev, startVar);
+        fputs(", ", stderr); 
     }
 
-    SemanticTypeEnum expectedIntTo = SemanticTypeInt;
-    if (expectDouble) {
-        expectedIntTo = SemanticTypeDouble;
-    }
-
-    switch (expr->type) {
-        case IntType:
-            return getPrimitiveType(semantic, expectedIntTo);
-        case DoubleType:
-            return getPrimitiveType(semantic, SemanticTypeDouble);
-        case BoolType:
-            return getPrimitiveType(semantic, SemanticTypeBool);
-        case StringType:
-            return getPrimitiveType(semantic, SemanticTypeString);
-        case UminusType: {
-            ExprNode* right = expr->right;
-            int isDouble = expectDouble && right->type == IntType && !right->insideParens;
-
-            SemanticType* semanticType = resolvePrimitiveExpr(semantic, right, isDouble, success);
-
-            if (semanticType == NULL || isNumericPrimitive(semanticType)) {
-                return semanticType;
-            }
-
-            fprintf(stderr, "The operator 'unary-' isn't defined for the type '%s'. Try defining the operator 'unary-'.\n", getPrimitiveTypeName(semanticType->type));
-
-            *success = 0;
-            return NULL;
-        }
-
-        default:
-            break;
-    }
-
-    const char* operator = getArithmeticOperator(expr->type);
-    if (operator == NULL) {
-        return NULL;
-    }
-
-    SemanticType* left = resolvePrimitiveExpr(semantic, expr->left, 0, success);
-
-    int isRightDouble = expectDouble && left != NULL && left->type == SemanticTypeInt && expr->type != DivType && expr->type != IntDivType;
-
-    SemanticType* right = resolvePrimitiveExpr(semantic, expr->right, isRightDouble, success);
-
-    if (left == NULL || right == NULL) {
-        return NULL;
-    }
-
-    const char* expectedType = NULL;
-    if (left->type == SemanticTypeString && (expr->type == AddType || expr->type == MulType)) {
-        SemanticTypeEnum expectedOperandType = expr->type == AddType ? SemanticTypeString : SemanticTypeInt;
-
-        if (right->type == expectedOperandType) {
-            return left;
-        }
-        
-        expectedType = getPrimitiveTypeName(expectedOperandType);
-    }
-    else if (left->type == SemanticTypeInt || left->type == SemanticTypeDouble) {
-        if (right->type == SemanticTypeInt || right->type == SemanticTypeDouble) {
-            if (expr->type == IntDivType) {
-                return getPrimitiveType(semantic, SemanticTypeInt);
-            }
-            if (expr->type == DivType || left->type == SemanticTypeDouble || right->type == SemanticTypeDouble) {
-                return getPrimitiveType(semantic, SemanticTypeDouble);
-            }
-
-            return left;
-        }
-
-        expectedType = "num";
-    }
-
-    if (expectedType != NULL) {
-        fprintf(stderr, "The argument type '%s' can't be assigned to the parameter type '%s'.\n", getPrimitiveTypeName(right->type), expectedType);
-    }
-    else {
-        fprintf(stderr, "The operator '%s' isn't defined for the type '%s'. Try defining the operator '%s'.\n", operator, getPrimitiveTypeName(left->type), operator);
-    }
-
-    *success = 0;
-    return NULL;
+    fputs(step->var->varDecl->id, stderr);
 }
 
 
-int checkVariableInitializer(SemanticProgram* semantic, SemanticVar* semanticVar) {
-    if (semanticVar->declType != NULL && semanticVar->type == NULL) {
+void printSemanticType(const SemanticType* semanticType) {
+    if (semanticType->type == SemanticTypeArray) {
+        fputs("List<", stderr);
+        printSemanticType(semanticType->arrayElementType);
+        fputs(">", stderr);
+        return;
+    }
+
+    if (semanticType->semanticClass != NULL) {
+        fputs(semanticType->semanticClass->className, stderr);
+        return;
+    }
+
+    fputs("void", stderr);
+}
+
+
+ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticType* expectedType, const char* operator) {
+    SemanticProgram* semantic = context->semantic;
+    SemanticClass* numClass = mapGet(&semantic->baseClasses, "num");
+
+    ExprResult leftResult = analyzeExpr(context, expr->left, NULL);
+    SemanticType* rightExpectedType = NULL;
+
+    if (leftResult.state == ExprTyped && expectedType != NULL && expectedType->type == SemanticTypeDouble && isNumericType(leftResult.type, numClass) && leftResult.type->type != SemanticTypeDouble && expr->type != DivType && expr->type != IntDivType) {
+        rightExpectedType = expectedType;
+    } 
+
+    ExprResult rightResult = analyzeExpr(context, expr->right, rightExpectedType);
+
+    if (leftResult.state == ExprFailed || rightResult.state == ExprFailed) {
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (leftResult.state == ExprDeferred || rightResult.state == ExprDeferred) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    if (leftResult.type->type == SemanticTypeArray && expr->type == AddType) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    const char* requiredType = NULL;
+    if (leftResult.type->type == SemanticTypeString && (expr->type == AddType || expr->type == MulType)) {
+        SemanticTypeEnum expectedOperandType = expr->type == AddType ? SemanticTypeString : SemanticTypeInt;
+
+        if (rightResult.type->type == expectedOperandType) {
+            return leftResult;
+        }
+
+        requiredType = getPrimitiveTypeName(expectedOperandType);
+    }
+    else if(isNumericType(leftResult.type, numClass)) {
+        if (isNumericType(rightResult.type, numClass)) {
+            if (expr->type == IntDivType) {
+                return (ExprResult){ExprTyped, getPrimitiveType(semantic, SemanticTypeInt)};
+            }
+
+            if (expr->type == DivType || leftResult.type->type == SemanticTypeDouble || rightResult.type->type == SemanticTypeDouble) {
+                return (ExprResult){ExprTyped, getPrimitiveType(semantic, SemanticTypeDouble)};
+            }
+
+            if (leftResult.type->type == SemanticTypeInt && rightResult.type->type == SemanticTypeInt) {
+                return leftResult;
+            }
+
+            return (ExprResult){ExprTyped, getSemanticType(semantic, SemanticTypeClass, numClass, NULL)};
+        }
+
+        requiredType = "num";
+    }
+
+    if (requiredType != NULL) {
+        fputs("The argument type '", stderr);
+        printSemanticType(rightResult.type);
+        fprintf(stderr, "' can't be assigned to the parameter type '%s'.\n", requiredType);
+    }
+    else {
+        fprintf(stderr, "The operator '%s' isn't defined for the type '", operator);
+        printSemanticType(leftResult.type);
+        fprintf(stderr, "'. Try defining the operator '%s'.\n", operator);
+    }
+
+    return (ExprResult){ExprFailed, NULL};
+}
+
+
+ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
+    if (expr == NULL) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    SemanticProgram* semantic = context->semantic;
+    SemanticTypeEnum type;
+
+    switch (expr->type) {
+        case IntType:
+            type = expectedType != NULL && expectedType->type == SemanticTypeDouble ? SemanticTypeDouble : SemanticTypeInt;
+            break;
+        case DoubleType:
+            type = SemanticTypeDouble;
+            break;
+        case BoolType:
+            type = SemanticTypeBool;
+            break;
+        case StringType:
+            type = SemanticTypeString;
+            break;
+        case IdType:
+            return analyzeIdentifier(context, expr->id);
+        case UminusType: {
+            ExprNode* right = expr->right;
+            SemanticType* rightExpectedType = right->type == IntType && !right->insideParens ? expectedType : NULL;
+
+            ExprResult rightResult = analyzeExpr(context, right, rightExpectedType);
+
+            if (rightResult.state != ExprTyped || isNumericType(rightResult.type, mapGet(&semantic->baseClasses, "num"))) {
+                return rightResult;
+            }
+
+            fputs("The operator 'unary-' isn't defined for the type '", stderr);
+            printSemanticType(rightResult.type);
+            fputs("'. Try defining the operator 'unary-'.\n", stderr);
+            return (ExprResult){ExprFailed, NULL};
+        }
+        default: {
+            const char* operator = getArithmeticOperator(expr->type);
+
+            if (operator != NULL) {
+                return analyzeArithmetic(context, expr, expectedType, operator);
+            }
+
+            return (ExprResult){ExprDeferred, NULL};
+        }
+    }
+
+    return (ExprResult){ExprTyped, getPrimitiveType(semantic, type)};
+}
+
+
+ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar) {
+    if (semanticVar->declType != NULL) {
+        if (semanticVar->type == NULL) {
+            return (ExprResult){ExprFailed, NULL};
+        }
+
+        return (ExprResult){ExprTyped, semanticVar->type};
+    }
+
+    switch (semanticVar->typeState) {
+        case VarTypeResolved:
+            return (ExprResult){ExprTyped, semanticVar->type};
+        case VarTypeFailed:
+            return (ExprResult){ExprFailed, NULL};
+        case VarTypeDeferred:
+            return (ExprResult){ExprDeferred, NULL};
+        case VarTypeResolving: {
+            const char* varName = semanticVar->varDecl->id;
+
+            fprintf(stderr, "The type of '%s' can't be inferred because it depends on itself through the cycle: ", varName);
+            globalCycle(context->typeStep, semanticVar);
+            fputs(". Try adding an explicit type to one or more of the variables in the cycle in order to break the cycle.\n", stderr);
+
+            semanticVar->typeState = VarTypeFailed;
+            return (ExprResult){ExprFailed, NULL};
+        }
+        case VarTypeUnknown:
+            break;
+    }
+
+    semanticVar->typeState = VarTypeResolving;
+
+    TypeStep* newStep = calloc(1, sizeof(TypeStep));
+    newStep->var = semanticVar;
+    newStep->prev = context->typeStep;
+
+    context->typeStep = newStep;
+
+    ExprResult result = analyzeExpr(context, semanticVar->varDecl->init, NULL);
+    
+    context->typeStep = newStep->prev;
+    free(newStep);
+
+    switch (result.state) {
+        case ExprTyped:
+            semanticVar->type = result.type;
+            semanticVar->typeState = VarTypeResolved;
+            break;
+        case ExprFailed:
+            semanticVar->typeState = VarTypeFailed;
+            break;
+        case ExprDeferred:
+            semanticVar->typeState = VarTypeDeferred;
+            break;
+    }
+
+    return result;
+}
+
+
+ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
+    SemanticProgram* semantic = context->semantic;
+    SemanticVar* semanticVar = mapGet(&semantic->globalVars, id);
+
+    if (semanticVar != NULL) {
+        return resolveGlobalVar(context, semanticVar);
+    }
+
+    if (topLevelNameTaken(semantic, id) || mapGet(&semantic->baseClasses, id) != NULL) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    fprintf(stderr, "Undefined name '%s'. Try correcting the name to one that is defined, or defining the name.\n", id);
+
+    return (ExprResult){ExprFailed, NULL};
+}
+
+
+ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target) {
+    if (value == target) {
+        return ExprTyped;
+    }
+
+    if (value->type == SemanticTypeArray && target->type == SemanticTypeArray) {
+        return checkAssignable(context, value->arrayElementType, target->arrayElementType);
+    }
+
+    if (value->type != SemanticTypeVoid && target->semanticClass == mapGet(&context->semantic->baseClasses, "Object")) {
+        return ExprTyped;
+    }
+
+    for (SemanticClass* semanticClass = value->semanticClass; semanticClass != NULL; semanticClass = semanticClass->parent) {
+        if (semanticClass == target->semanticClass) {
+            return ExprTyped;
+        }
+
+        if (semanticClass->parent == NULL && semanticClass->classDecl != NULL && semanticClass->classDecl->parentId != NULL && target->semanticClass != NULL && target->semanticClass->classDecl != NULL) {
+            return ExprDeferred;
+        }
+    }
+
+    return ExprFailed;
+}
+
+
+int checkGlobalInitializer(SemanticContext* context, SemanticVar* semanticVar) {
+    if (semanticVar->declType == NULL) {
+        ExprResult result = resolveGlobalVar(context, semanticVar);
+
+        return result.state != ExprFailed;
+    }
+
+    if (semanticVar->type == NULL) {
         return 0;
     }
 
-    int success = 1;
-    int expectDouble = semanticVar->type != NULL && semanticVar->type->type == SemanticTypeDouble;
-
-    ExprNode* initExpr = semanticVar->varDecl->init;
-    SemanticType* initType = resolvePrimitiveExpr(semantic, initExpr, expectDouble, &success);
-
-    if (initType == NULL) {
-        return success;
-    }
-
-    if (semanticVar->declType == NULL) {
-        semanticVar->type = initType;
+    if (semanticVar->varDecl->init == NULL) {
         return 1;
     }
 
-    for (SemanticClass* semanticClass = initType->semanticClass; semanticClass != NULL; semanticClass = semanticClass->parent) {
-        if (semanticClass == semanticVar->type->semanticClass) {
-            return 1;
-        } 
+    ExprResult value = analyzeExpr(context, semanticVar->varDecl->init, semanticVar->type);
+
+    if (value.state != ExprTyped) {
+        return value.state != ExprFailed;
     }
 
-    char* typeName = declaredTypeToString(semanticVar->declType);
-    const char* displayTypeName = typeName != NULL ? typeName : "ERROR";
+    if (checkAssignable(context, value.type, semanticVar->type) != ExprFailed) {
+        return 1;
+    }
 
-    fprintf(stderr, "A value of type '%s' can't be assigned to a variable of type '%s'. Try changing the type of the variable, or casting the right-hand type to '%s'.\n", getPrimitiveTypeName(initType->type), displayTypeName, displayTypeName);
-
-    free(typeName);
+    fputs("A value of type '", stderr);
+    printSemanticType(value.type);
+    fputs("' can't be assigned to a variable of type '", stderr);
+    printSemanticType(semanticVar->type);
+    fputs("'. Try changing the type of the variable, or casting the right-hand type to '", stderr);
+    printSemanticType(semanticVar->type);
+    fputs("'.\n", stderr);
 
     return 0;
 }
@@ -660,6 +783,7 @@ int registerBaseClass(SemanticProgram* semantic) {
         if (class == NULL)
             return 0;
 
+        class->className = classes[i].name;
         class->classJvmName = classes[i].classJvmName;
         class->instanceType = classes[i].type;
 
@@ -780,10 +904,13 @@ int octavia_stage2(SemanticProgram* semantic) {
 
     success = resolveGlobalVarTypes(semantic) && success;
 
+    SemanticContext* context = calloc(1, sizeof(SemanticContext));
+    context->semantic = semantic;
+
     for (size_t i = 0; i < mapSize(&semantic->globalVars); i++) {
         SemanticVar* semanticVar = mapValueAt(&semantic->globalVars, i);
 
-        if (!checkVariableInitializer(semantic, semanticVar)) {
+        if (!checkGlobalInitializer(context, semanticVar)) {
             success = 0;
         }
     }
