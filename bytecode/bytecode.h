@@ -58,6 +58,8 @@ void constMref(FILE* file, uint16_t classConstNum, uint16_t ntConstNum);
 // загружает небольшую целочисленную константу i на стек
 void iconst_J(Bytes* bytes, int8_t value);
 
+void aconst_null_J(Bytes* bytes);
+
 // Команда bipush загружает на стек однобайтовую целую константу, sipush — двухбатовую
 void bipush_J(Bytes* bytes, int8_t value);
 void sipush_J(Bytes* bytes, int16_t value);
@@ -65,6 +67,7 @@ void sipush_J(Bytes* bytes, int16_t value);
 // загружают на стек целую или дробную константу из таблицы констант класса
 void ldc_J(Bytes* bytes, int8_t constNum);
 void ldc_w_J(Bytes* bytes, int16_t constNum);
+void ldc2_w_J(Bytes* bytes, int16_t constNum);
 
 //  загружают на стек целое число (iload) или ссылку (aload) из локальной переменной.
 void iload_J(Bytes* bytes, int8_t localVarIndex);
