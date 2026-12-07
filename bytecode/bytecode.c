@@ -207,7 +207,8 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
 }
 
 void compileExpr(Bytes* bytes, ExprNode* expr) {
-
+    if (expr->type == ThisType)
+        aload_J(bytes, 0);
 }
 
 
@@ -348,6 +349,11 @@ void iconst_J(Bytes* bytes, int8_t value) {
 }
 
 
+void aconst_null_J(Bytes* bytes) {
+    appendByte_B(bytes, 0x01);
+}
+
+
 void bipush_J(Bytes* bytes, int8_t value) {
     appendByte_B(bytes, 0x10);
     appendByte_B(bytes, value);
@@ -366,6 +372,11 @@ void ldc_J(Bytes* bytes, int8_t constNum) {
 
 void ldc_w_J(Bytes* bytes, int16_t constNum) {
     appendByte_B(bytes, 0x13);
+    appendTwoByte_B(bytes, constNum);
+}
+
+void ldc2_w_J(Bytes* bytes, int16_t constNum) {
+    appendByte_B(bytes, 0x14);
     appendTwoByte_B(bytes, constNum);
 }
 
