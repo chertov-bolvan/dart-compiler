@@ -156,6 +156,7 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
         currentStmnt = stmnt->falseBranch;
         while (currentStmnt != NULL) {
             compileStmnt(&falseCode, currentStmnt);
+            currentStmnt = currentStmnt->next;
         }
         goto_J(&trueCode, 3 + size_B(falseCode));
 
@@ -195,7 +196,7 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
         for (StmtNode* currentStmnt = stmnt->body; currentStmnt != NULL; currentStmnt = currentStmnt->next)
             compileStmnt(bytes, currentStmnt);
     }
-    else if (stmnt->type = VarDeclType) {
+    else if (stmnt->type == VarDeclType) {
         for (VarDeclaratorNode* var = stmnt->varDeclNode->declarators; var != NULL; var = var->next) {
             if (var->init != NULL) {
                 compileExpr(bytes, var->init);
