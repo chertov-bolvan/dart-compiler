@@ -26,16 +26,18 @@ void compileProgram(SemanticProgram* semanticProgram);
 void compileClass(SemanticClass* semanticClass);
 void compileField(FILE* file, SemanticVar* semanticVar);
 void compileMethod(FILE* file, SemanticFunc* semanticFunc);
-void compileMethodBody(FILE* file, SemanticFunc* SemanticFunc);
-//void compileStmnt(Bytes* bytes, SemanticStmnt* semanticStmnt);
-void compileExpr(Bytes* bytes, StmtNode* stmt);
+void compileMethodBody(FILE* file, SemanticFunc* semanticFunc);
+void compileStmnt(Bytes* bytes, StmtNode* stmnt);
+void compileExpr(Bytes* bytes, ExprNode* expr);
 
+void writeConstantPool(FILE* file, ConstantsTable* constantsTable);
+void buildMethodBody(Bytes* bytes, SemanticFunc* semanticFunc);
 
 
 // запись в файл строки в utf8
 void constUtf8(FILE* file, char* str);
 // запись в файл 4-байтного числа
-void constInt(FILE* file, int value);
+void constBool(FILE* file, int value);
 // запись в файл 8-байтного числа
 void constLong(FILE* file, uint64_t value);
 // запись в файл 8-байтного дробного числа

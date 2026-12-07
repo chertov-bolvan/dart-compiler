@@ -956,8 +956,14 @@ uint16_t add_CT(ConstantsTable* table, JvmConstant constant) {
             break;
     }
 
-    if (i == arrlen(table->values))
+    if (i == arrlen(table->values)) {
+        int slots = (constant.type == LONG || constant.type == DOUBLE) ? 2 : 1;
+
         arrput(table->values, constant);
+        
+        if (slots == 2)
+            arrput(table->values, ((JvmConstant){0}));
+    }
     else if (constant.type == UTF8)
         free(constant.utf8Value);
     
@@ -1010,7 +1016,7 @@ JvmConstant utf8(char* str) {
 JvmConstant int32(int32_t value) {
     JvmConstant result = {0};
     result.type = INT;
-    result.intValue = value;
+    result.boolValue = value;
 
     return result;
 }
@@ -1026,7 +1032,7 @@ JvmConstant int64(int64_t value) {
 JvmConstant double64(double value) {
     JvmConstant result = {0};
     result.type = DOUBLE;
-    result.longValue = value;
+    result.doubleValue = value;
 
     return result;
 }
@@ -1078,7 +1084,7 @@ int equalsJC(JvmConstant constant1, JvmConstant constant2) {
     (constant1.utf8Value == constant2.utf8Value ||
     constant1.utf8Value != NULL && constant2.utf8Value != NULL &&
     strcmp(constant1.utf8Value, constant2.utf8Value) == 0) &&
-    constant1.intValue == constant2.intValue &&
+    constant1.boolValue == constant2.boolValue &&
     constant1.longValue == constant2.longValue &&
     constant1.doubleValue == constant2.doubleValue &&
     constant1.constNum1 == constant2.constNum1 &&

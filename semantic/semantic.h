@@ -7,6 +7,10 @@
 #include "../parser/nodes/global/global_nodes.h"
 
 
+typedef struct JvmConstant JvmConstant;
+typedef struct ConstantsTable ConstantsTable;
+
+
 typedef enum SemanticFuncType {
     SemanticFunction, SemanticMethod, SemanticGetter, SemanticSetter, SemanticConstructor
 } SemanticFuncType;
@@ -83,6 +87,7 @@ typedef struct SemanticClass {
     struct SemanticFunc* unnamedConstructor;
 
     uint16_t codeNameConstNum;
+    ConstantsTable* constantsTable;
 
     const char* className;
 
@@ -130,18 +135,18 @@ typedef struct SemanticFunc {
 
     uint16_t nameConstNum;
     uint16_t descriptorConstNum;
+    uint16_t parentConstructorConstNum;
 
     Map parameters;
 } SemanticFunc;
 
 
-typedef struct JvmConstant JvmConstant;
 
 
-typedef struct ConstantsTable {
+
+struct ConstantsTable {
     JvmConstant* values;
-
-} ConstantsTable;
+};
 
     char* getDescriptor(SemanticType* type); 
 
@@ -171,7 +176,7 @@ struct JvmConstant {
     JvmConstantType type;
 
     char* utf8Value;
-    int32_t intValue;
+    int32_t boolValue;
     int64_t longValue;
     double doubleValue;
     uint16_t constNum1;

@@ -28,13 +28,14 @@ void compileClass(SemanticClass* semanticClass) {
     appendTwoByte_BC(file, MINOR_VERSION);
     appendTwoByte_BC(file, MAJOR_VERSION);
 
+    writeConstantPool(file, semanticClass->constantsTable);
 
     //---временно для тестов---
-    appendTwoByte_BC(file, 5);
-    constUtf8(file, className);
-    constClass(file, 1);
-    constUtf8(file, "dart_objects/DartObject");
-    constClass(file, 3);
+    // appendTwoByte_BC(file, 5);
+    // constUtf8(file, className);
+    // constClass(file, 1);
+    // constUtf8(file, "dart_objects/DartObject");
+    // constClass(file, 3);
     //------
 
     appendTwoByte_BC(file, ACC_PUBLIC | ACC_SUPER);
@@ -93,40 +94,109 @@ void compileMethod(FILE* file, SemanticFunc* semanticFunc) {
     appendTwoByte_BC(file, semanticFunc->descriptorConstNum);
     appendTwoByte_BC(file, 1);
 
-    compileMethodBody(file, semanticFunc)
+    compileMethodBody(file, semanticFunc);
 
 }
 
 void compileMethodBody(FILE* file, SemanticFunc* semanticFunc) {
     Bytes code = {0};
-    return_J(&code);
+    buildMethodBody(&code, semanticFunc);
 
-    uint32_t codeLength = (uint32_t)size_B(code);
+    ParamNode* param;
+    if (semanticFunc->type == SemanticConstructor)
+        param = semanticFunc->constructor->parameters;
+    else
+        param = semanticFunc->func->parameters;
+
+    // потом еще добавлять локальные переменные
     uint32_t maxLocals = semanticFunc->isStatic ? 0 : 1;
+    while(param != NULL) {
+        maxLocals++;
+        param = param->next;
+    }
 
-    appendTwoByte_BC(file);
-    appendFourByte_BC(file, 12 + codeLength);
-    appendTwoByte_BC(file, 0);
-    appendTwoByte_BC(file, maxLocals);
-    appendFourByte_BC(file, codeLength);
-    write_B(code, file);
-    appendTwoByte_BC(file, 0);
-    appendTwoByte_BC(file, 0);
+    Bytes attribute = {0};
+
+    appendTwoByte_B(&attribute, 1000);
+    appendTwoByte_B(&attribute, maxLocals);
+    appendFourByte_B(&attribute, (uint32_t)size_B(code));
+    append_B(&attribute, &code);
+    appendTwoByte_B(&attribute, 0);
+    appendTwoByte_B(&attribute, 0);
+
+    appendTwoByte_BC(file, semanticFunc->owner->codeNameConstNum);
+    appendFourByte_BC(file, (uint32_t)size_B(attribute));
+    write_B(attribute, file);
 
     arrfree(code.values);
+    arrfree(attribute.values);
 }
 
-//void compileStmnt(Bytes* bytes, SemanticStmnt* semanticStmnt);
+void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
 
-void compileExpr(Bytes* bytes, StmtNode* stmt) {
+}
+
+void compileExpr(Bytes* bytes, ExprNode* expr) {
 
 }
 
 
 
+void writeConstantPool(FILE* file, ConstantsTable* constantsTable) {
+    int count = arrlen(constantsTable->values);
 
+    appendTwoByte_BC(file, count + 1);
 
+    for (int i = 0; i < count;) {
+        JvmConstant* constant = &constantsTable->values[i];
 
+        if (constant->type == UTF8)
+            constUtf8(file, constant->utf8Value);
+        else if (constant->type == INT)
+            constBool(file, constant->boolValue);
+        else if (constant->type == LONG)
+            constLong(file, constant->longValue);
+        else if (constant->type == DOUBLE)
+            constDouble(file, constant->doubleValue);
+        else if (constant->type == CLASS)
+            constClass(file, constant->constNum1);
+        else if (constant->type == STR)
+            constStr(file, constant->constNum1);
+        else if (constant->type == NT)
+            constNt(file, constant->constNum1, constant->constNum2);
+        else if (constant->type == FREF)
+            constFref(file, constant->constNum1, constant->constNum2);
+        else if (constant->type == MREF)
+            constMref(file, constant->constNum1, constant->constNum2);
+
+        if (constant->type == LONG || constant->type == DOUBLE)
+            i+=2;
+        else
+            i++;
+    }
+}
+
+void buildMethodBody(Bytes* bytes, SemanticFunc* semanticFunc) {
+    StmtNode* body;
+
+    if (semanticFunc->type == SemanticConstructor) {
+        aload_J(bytes, 0);
+        invokespecial_J(bytes, semanticFunc->parentConstructorConstNum);
+        body = semanticFunc->constructor->body;
+    }
+    else {
+        body = semanticFunc->func->body;
+    }
+
+    StmtNode* stmnt = NULL;
+    if (body != NULL)
+        stmnt = body->body;
+
+    while (stmnt != NULL) {
+        compileStmnt(bytes, stmnt);
+        stmnt = stmnt->next;
+    }
+}
 
 
 
@@ -143,7 +213,7 @@ void constUtf8(FILE* file, char* str) {
 }
 
 // запись в файл 4-байтного числа в utf8
-void constInt(FILE* file, int value) {
+void constBool(FILE* file, int value) {
     appendByte_BC(file, INT);
     appendFourByte_BC(file, value);
 }
