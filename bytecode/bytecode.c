@@ -30,14 +30,6 @@ void compileClass(SemanticClass* semanticClass) {
 
     writeConstantPool(file, semanticClass->constantsTable);
 
-    //---временно для тестов---
-    // appendTwoByte_BC(file, 5);
-    // constUtf8(file, className);
-    // constClass(file, 1);
-    // constUtf8(file, "dart_objects/DartObject");
-    // constClass(file, 3);
-    //------
-
     appendTwoByte_BC(file, ACC_PUBLIC | ACC_SUPER);
     appendTwoByte_BC(file, 2); // этот класс
     appendTwoByte_BC(file, 4); // родительский класс
@@ -56,11 +48,6 @@ void compileClass(SemanticClass* semanticClass) {
     appendTwoByte_BC(file, methodsCount);
     for (size_t i = 0; i < methodsCount; i++) 
         compileMethod(file, mapValueAt(methods, i));
-
-    //---временно для тестов---
-    //appendTwoByte_BC(file, 0); // кол-во полей
-    //appendTwoByte_BC(file, 0); // кол-во методов
-    //------
 
     appendTwoByte_BC(file, 0); // кол-во атрибутов
 
@@ -95,7 +82,6 @@ void compileMethod(FILE* file, SemanticFunc* semanticFunc) {
     appendTwoByte_BC(file, 1);
 
     compileMethodBody(file, semanticFunc);
-
 }
 
 void compileMethodBody(FILE* file, SemanticFunc* semanticFunc) {
@@ -133,7 +119,90 @@ void compileMethodBody(FILE* file, SemanticFunc* semanticFunc) {
 }
 
 void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
+    if (stmnt == NULL || stmnt->type == EmptyType)
+        return;
 
+    if (stmnt->type == ReturnType) {
+        ExprNode* expr = stmnt->exprNode;
+
+        if (expr != NULL)
+            compileExpr(bytes, expr);
+
+        //TODO потом сделать проверку на возвращаемое значение (void в частности)
+        if (expr == NULL /*или если возвращает воид*/)
+            return_J(bytes);
+        else 
+            areturn_J(bytes);
+    }
+    else if (stmnt->type == ExprType) {
+        ExprNode* expr = stmnt->exprNode;
+
+        compileExpr(bytes, expr);
+        
+        // if (expr тип не равно воид)
+        //      pop_J(bytes);
+    }
+    else if (stmnt->type == IfType) {
+        Bytes trueCode = {0};
+        Bytes falseCode = {0};
+
+        //TODO доделать
+
+        StmtNode* currentStmnt = stmnt->trueBranch;
+        while (currentStmnt != NULL) {
+            compileStmnt(&trueCode, currentStmnt);
+            currentStmnt = currentStmnt->next;
+        }
+        currentStmnt = stmnt->falseBranch;
+        while (currentStmnt != NULL) {
+            compileStmnt(&falseCode, currentStmnt);
+        }
+        goto_J(&trueCode, 3 + size_B(falseCode));
+
+        compileExpr(bytes, stmnt->exprNode);
+        // invokevirtual_J(bytes, stmnt->);
+        ifeq_J(bytes, 3 + size_B(trueCode));
+
+        append_B(bytes, &trueCode);
+        append_B(bytes, &falseCode);
+
+        arrfree(trueCode.values);
+        arrfree(falseCode.values);
+    }
+    else if (stmnt->type == WhileType) {
+        Bytes conditionCode = {0};
+        Bytes bodyCode = {0};
+
+        compileExpr(&conditionCode, stmnt->exprNode);
+        // invokevirtual_J(bytes, stmnt->);
+
+        StmtNode* currentStmnt = stmnt->body;
+        while (currentStmnt != NULL) {
+            compileStmnt(&bodyCode, currentStmnt);
+            currentStmnt = currentStmnt->next;
+        }
+
+        goto_J(&bodyCode, -(size_B(conditionCode) + 3 + size_B(bodyCode)));
+
+        append_B(bytes, &conditionCode);
+        ifeq_J(bytes, 3 + size_B(bodyCode));
+        append_B(bytes, &bodyCode);
+
+        arrfree(conditionCode.values);
+        arrfree(bodyCode.values);
+    }
+    else if (stmnt->type == BlockType) {
+        for (StmtNode* currentStmnt = stmnt->body; currentStmnt != NULL; currentStmnt = currentStmnt->next)
+            compileStmnt(bytes, currentStmnt);
+    }
+    else if (stmnt->type = VarDeclType) {
+        for (VarDeclaratorNode* var = stmnt->varDeclNode->declarators; var != NULL; var = var->next) {
+            if (var->init != NULL) {
+                compileExpr(bytes, var->init);
+                //astore_J(bytes, var->);
+            }
+        }
+    }
 }
 
 void compileExpr(Bytes* bytes, ExprNode* expr) {
