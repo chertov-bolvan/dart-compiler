@@ -100,6 +100,7 @@ typedef struct SemanticFunc {
 
     uint16_t nameConstNum;
     uint16_t descriptorConstNum;
+    uint16_t parentConstructorConstNum;
 
     Map parameters;
 } SemanticFunc;

@@ -31,6 +31,7 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt);
 void compileExpr(Bytes* bytes, ExprNode* expr);
 
 void writeConstantPool(FILE* file, ConstantsTable* constantsTable);
+void buildMethodBody(Bytes* bytes, SemanticFunc* semanticFunc);
 
 
 // запись в файл строки в utf8

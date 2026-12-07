@@ -100,21 +100,36 @@ void compileMethod(FILE* file, SemanticFunc* semanticFunc) {
 
 void compileMethodBody(FILE* file, SemanticFunc* semanticFunc) {
     Bytes code = {0};
-    return_J(&code);
+    buildMethodBody(&code, semanticFunc);
 
-    uint32_t codeLength = (uint32_t)size_B(code);
+    ParamNode* param;
+    if (semanticFunc->type == SemanticConstructor)
+        param = semanticFunc->constructor->parameters;
+    else
+        param = semanticFunc->func->parameters;
+
+    // потом еще добавлять локальные переменные
     uint32_t maxLocals = semanticFunc->isStatic ? 0 : 1;
+    while(param != NULL) {
+        maxLocals++;
+        param = param->next;
+    }
+
+    Bytes attribute = {0};
+
+    appendTwoByte_B(&attribute, 1000);
+    appendTwoByte_B(&attribute, maxLocals);
+    appendFourByte_B(&attribute, (uint32_t)size_B(code));
+    append_B(&attribute, &code);
+    appendTwoByte_B(&attribute, 0);
+    appendTwoByte_B(&attribute, 0);
 
     appendTwoByte_BC(file, semanticFunc->owner->codeNameConstNum);
-    appendFourByte_BC(file, 12 + codeLength);
-    appendTwoByte_BC(file, 0);
-    appendTwoByte_BC(file, maxLocals);
-    appendFourByte_BC(file, codeLength);
-    write_B(code, file);
-    appendTwoByte_BC(file, 0);
-    appendTwoByte_BC(file, 0);
+    appendFourByte_BC(file, (uint32_t)size_B(attribute));
+    write_B(attribute, file);
 
     arrfree(code.values);
+    arrfree(attribute.values);
 }
 
 void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
@@ -161,7 +176,27 @@ void writeConstantPool(FILE* file, ConstantsTable* constantsTable) {
     }
 }
 
+void buildMethodBody(Bytes* bytes, SemanticFunc* semanticFunc) {
+    StmtNode* body;
 
+    if (semanticFunc->type == SemanticConstructor) {
+        aload_J(bytes, 0);
+        invokespecial_J(bytes, semanticFunc->parentConstructorConstNum);
+        body = semanticFunc->constructor->body;
+    }
+    else {
+        body = semanticFunc->func->body;
+    }
+
+    StmtNode* stmnt = NULL;
+    if (body != NULL)
+        stmnt = body->body;
+
+    while (stmnt != NULL) {
+        compileStmnt(bytes, stmnt);
+        stmnt = stmnt->next;
+    }
+}
 
 
 
