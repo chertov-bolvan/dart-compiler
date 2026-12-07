@@ -8,6 +8,7 @@
 
 ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType);
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
+ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
 
 
 
@@ -386,6 +387,7 @@ int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFu
         }
     }
 
+    semanticFunc->signatureValid = success;
     return success;
 }
 
@@ -494,18 +496,31 @@ void printSemanticType(const SemanticType* semanticType) {
 }
 
 
+ExprResult analyzeValueExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
+    ExprResult result = analyzeExpr(context, expr, expectedType);
+
+    if (result.state == ExprTyped && result.type->type == SemanticTypeVoid) {
+        fputs("This expression has a type of 'void' so its value can't be used.\n", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return result;
+}
+
+
 ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticType* expectedType, const char* operator) {
     SemanticProgram* semantic = context->semantic;
     SemanticClass* numClass = mapGet(&semantic->baseClasses, "num");
 
-    ExprResult leftResult = analyzeExpr(context, expr->left, NULL);
+    ExprResult leftResult = analyzeValueExpr(context, expr->left, NULL);
     SemanticType* rightExpectedType = NULL;
 
     if (leftResult.state == ExprTyped && expectedType != NULL && expectedType->type == SemanticTypeDouble && isNumericType(leftResult.type, numClass) && leftResult.type->type != SemanticTypeDouble && expr->type != DivType && expr->type != IntDivType) {
         rightExpectedType = expectedType;
     } 
 
-    ExprResult rightResult = analyzeExpr(context, expr->right, rightExpectedType);
+    ExprResult rightResult = analyzeValueExpr(context, expr->right, rightExpectedType);
 
     if (leftResult.state == ExprFailed || rightResult.state == ExprFailed) {
         return (ExprResult){ExprFailed, NULL};
@@ -587,11 +602,13 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
             break;
         case IdType:
             return analyzeIdentifier(context, expr->id);
+        case FuncType:
+            return analyzeFuncCall(context, expr);
         case UminusType: {
             ExprNode* right = expr->right;
             SemanticType* rightExpectedType = right->type == IntType && !right->insideParens ? expectedType : NULL;
 
-            ExprResult rightResult = analyzeExpr(context, right, rightExpectedType);
+            ExprResult rightResult = analyzeValueExpr(context, right, rightExpectedType);
 
             if (rightResult.state != ExprTyped || isNumericType(rightResult.type, mapGet(&semantic->baseClasses, "num"))) {
                 return rightResult;
@@ -655,7 +672,7 @@ ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar) 
 
     context->typeStep = newStep;
 
-    ExprResult result = analyzeExpr(context, semanticVar->varDecl->init, NULL);
+    ExprResult result = analyzeValueExpr(context, semanticVar->varDecl->init, NULL);
     
     context->typeStep = newStep->prev;
     free(newStep);
@@ -722,6 +739,156 @@ ExprState checkAssignable(SemanticContext* context, SemanticType* value, Semanti
 }
 
 
+ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgNode* arguments) {
+    Map* parameters = &target->parameters;
+
+    size_t paramsCount = mapSize(parameters);
+    size_t requiredPositional = 0;
+    size_t maxPositional = 0;
+
+    ParamType paramType = RequiredPositionalType;
+
+    while(maxPositional < paramsCount && paramType != RequiredNamedType && paramType != OptionalNamedType) {
+        SemanticParam* param = mapValueAt(parameters, maxPositional);
+        paramType = param->paramNode->paramType;
+
+        if (paramType == RequiredPositionalType) {
+            requiredPositional++;
+        }
+
+        if (paramType != RequiredNamedType && paramType != OptionalNamedType) {
+            maxPositional++;
+        }
+    }
+
+    const ArgNode** argsByParam = NULL;
+    if (paramsCount != 0) {
+        argsByParam = calloc(paramsCount, sizeof(*argsByParam));
+    }
+
+    ExprState state = ExprTyped;
+    size_t actualPositional = 0;
+
+    for (const ArgNode* arg = arguments; arg != NULL; arg = arg->next) {
+        size_t slot = -1;
+
+        if (arg->name == NULL) {
+            if (actualPositional < maxPositional) {
+                slot = actualPositional;
+            }
+
+            actualPositional++;
+        }
+        else {
+            for (size_t i = maxPositional; i < paramsCount; i++) {
+                SemanticParam* semanticParam = mapValueAt(parameters, i);
+
+                if (strcmp(semanticParam->paramNode->id, arg->name) == 0) {
+                    slot = i;
+                    break;
+                }
+            }
+
+            if (slot == -1) {
+                fprintf(stderr, "The named parameter '%s' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name '%s'.\n", arg->name, arg->name);
+
+                state = ExprFailed;
+            }
+        }
+
+        SemanticType* expectedType = NULL;
+        if (slot < paramsCount && slot != -1) {
+            SemanticParam* semanticParam = mapValueAt(parameters, slot);
+            expectedType = semanticParam->type;
+
+            if (argsByParam[slot] != NULL) {
+                fprintf(stderr, "The argument for the named parameter '%s' was already specified. Try removing one of the named arguments, or correcting one of the names to reference a different named parameter.\n", semanticParam->paramNode->id);
+                
+                state = ExprFailed;
+            }
+            else {
+                argsByParam[slot] = arg;
+            }
+        }
+
+        ExprResult value = analyzeValueExpr(context, arg->value, expectedType);
+        ExprState argState = value.state;
+
+        if (value.state == ExprTyped && expectedType != NULL) {
+            argState = checkAssignable(context, value.type, expectedType);
+
+            if (argState == ExprFailed) {
+                fputs("The argument type '", stderr);
+                printSemanticType(value.type);
+                fputs("' can't be assigned to the parameter type '", stderr);
+                printSemanticType(expectedType);
+                fputs("'.\n", stderr);
+            }
+        }
+
+        if (argState == ExprFailed) {
+            state = ExprFailed;
+        }
+        else if (argState == ExprDeferred && state == ExprTyped) {
+            state = ExprDeferred;
+        }
+    }
+
+    if (actualPositional < requiredPositional) {
+        fprintf(stderr, "%zu positional arguments expected by '%s', but %zu found. Try adding the missing arguments.\n", requiredPositional, target->name, actualPositional);
+
+        state = ExprFailed;
+    }
+    else if (actualPositional > maxPositional) {
+        fprintf(stderr, "Too many positional arguments: %zu expected, but %zu found. Try removing the extra arguments.\n", maxPositional, actualPositional);
+
+        state = ExprFailed;
+    }
+
+    for (size_t i = maxPositional; i < paramsCount; i++) {
+        SemanticParam* semanticParam = mapValueAt(parameters, i);
+
+        if (semanticParam->paramNode->paramType == RequiredNamedType && argsByParam[i] == NULL) {
+            fprintf(stderr, "The named parameter '%s' is required, but there's no corresponding argument. Try adding the required argument.\n", semanticParam->paramNode->id);
+
+            state = ExprFailed;
+        }
+    }
+
+    free(argsByParam);
+    return state;
+}
+
+
+ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
+    SemanticProgram* semantic = context->semantic;
+    SemanticFunc* target = mapGet(&semantic->functions, expr->id);
+
+    if (target == NULL) {
+        if (mapGet(&semantic->globalVars, expr->id) != NULL) {
+            fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
+
+            return (ExprResult){ExprFailed, NULL};
+        }
+        if (mapGet(&semantic->classes, expr->id) != NULL) {
+            return (ExprResult){ExprDeferred, NULL};
+        }
+
+        fprintf(stderr, "The function '%s' isn't defined. Try importing the library that defines '%s', correcting the name to the name of an existing function, or defining a function named '%s'.\n", expr->id, expr->id, expr->id);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (!target->signatureValid) {
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    ExprState state = bindCallArguments(context, target, expr->args);
+
+    return (ExprResult){state, state == ExprTyped ? target->returnType : NULL};
+}
+
+
 int checkGlobalInitializer(SemanticContext* context, SemanticVar* semanticVar) {
     if (semanticVar->declType == NULL) {
         ExprResult result = resolveGlobalVar(context, semanticVar);
@@ -737,7 +904,7 @@ int checkGlobalInitializer(SemanticContext* context, SemanticVar* semanticVar) {
         return 1;
     }
 
-    ExprResult value = analyzeExpr(context, semanticVar->varDecl->init, semanticVar->type);
+    ExprResult value = analyzeValueExpr(context, semanticVar->varDecl->init, semanticVar->type);
 
     if (value.state != ExprTyped) {
         return value.state != ExprFailed;

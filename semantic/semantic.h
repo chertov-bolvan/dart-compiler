@@ -138,6 +138,7 @@ typedef struct SemanticFunc {
     uint16_t parentConstructorConstNum;
 
     Map parameters;
+    int signatureValid;
 } SemanticFunc;
 
 
