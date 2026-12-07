@@ -17,6 +17,37 @@ typedef enum SemanticTypeEnum {
 } SemanticTypeEnum;
 
 
+typedef enum VarTypeState {
+    VarTypeUnknown, VarTypeResolving, VarTypeResolved, VarTypeFailed, VarTypeDeferred
+} VarTypeState;
+
+
+typedef enum ExprState {
+    ExprTyped, ExprFailed, ExprDeferred
+} ExprState;
+
+
+typedef struct ExprResult {
+    ExprState state;
+    struct SemanticType* type;
+} ExprResult;
+
+
+typedef struct TypeStep {
+    struct SemanticVar* var;
+    struct TypeStep* prev;
+} TypeStep;
+
+
+typedef struct SemanticContext {
+    struct SemanticProgram* semantic;
+    struct SemanticClass* currentClass;
+    struct SemanticFunc* currentFunc;
+
+    TypeStep* typeStep;
+} SemanticContext;
+
+
 typedef struct SemanticType {
     SemanticTypeEnum type;
 
@@ -53,6 +84,8 @@ typedef struct SemanticClass {
 
     uint16_t codeNameConstNum;
 
+    const char* className;
+
     char* classJvmName;
     SemanticTypeEnum instanceType;
 
@@ -72,12 +105,14 @@ typedef struct SemanticVar {
     uint16_t descriptorConstNum;
 
     struct SemanticType* type;    
+
+    VarTypeState typeState;
 } SemanticVar;
 
 
 typedef struct SemanticParam {
     const ParamNode* paramNode;
-    SemanticType* type;
+    struct SemanticType* type;
 } SemanticParam;
 
 
