@@ -209,6 +209,8 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
 void compileExpr(Bytes* bytes, ExprNode* expr) {
     if (expr->type == ThisType)
         aload_J(bytes, 0);
+    if (expr->type == NullType)
+        aconst_null_J(bytes);
 }
 
 
