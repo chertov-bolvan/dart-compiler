@@ -729,10 +729,6 @@ ExprState checkAssignable(SemanticContext* context, SemanticType* value, Semanti
         if (semanticClass == target->semanticClass) {
             return ExprTyped;
         }
-
-        if (semanticClass->parent == NULL && semanticClass->classDecl != NULL && semanticClass->classDecl->parentId != NULL && target->semanticClass != NULL && target->semanticClass->classDecl != NULL) {
-            return ExprDeferred;
-        }
     }
 
     return ExprFailed;
@@ -987,6 +983,100 @@ char* getDescriptor(SemanticType* type) {
 }
 
 
+SemanticClass* resolveSuperclass(SemanticProgram* semantic, ClassDeclNode* classDecl) {
+    SemanticClass* objectClass = mapGet(&semantic->baseClasses, "Object");
+    const char* parentId = classDecl->parentId;
+
+    if (parentId == NULL) {
+        return objectClass;
+    }
+
+    SemanticClass* parent = mapGet(&semantic->classes, parentId);
+
+    if (parent != NULL) {
+        return parent;
+    }
+
+    if (!topLevelNameTaken(semantic, parentId)) {
+        parent = mapGet(&semantic->baseClasses, parentId);
+    }
+
+    if (parent == NULL) {
+        fputs("Classes can only extend other classes. Try specifying a different superclass, or removing the extends clause.\n", stderr);
+
+        return NULL;
+    }
+
+    if (parent != objectClass) {
+        fprintf(stderr, "Classes can't extend '%s'. Try specifying a different superclass, or removing the extends clause.\n", parentId);
+
+        return NULL;
+    }
+
+    return objectClass;
+}
+
+
+void printExtendsCycle(SemanticClass* first) {
+    if (first->parent == first) {
+        fprintf(stderr, "'%s' can't extend itself.\n", first->className);
+        return;
+    }
+
+    fprintf(stderr, "'%s' can't be a superinterface of itself: %s", first->className, first->className);
+
+    for (SemanticClass* currentClass = first->parent; currentClass != first; currentClass = currentClass->parent) {
+        fprintf(stderr, ", %s", currentClass->className);
+    }
+
+    fputs(".\n", stderr);
+}
+
+
+int checkExtendsCycle(SemanticProgram* semantic) {
+    Map passed = {0};
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* start = mapValueAt(&semantic->classes, i);
+
+        for (SemanticClass* currentClass = start; currentClass != NULL && currentClass->classDecl != NULL; currentClass = currentClass->parent) {
+            SemanticClass* prevStart = mapGet(&passed, currentClass->className);
+
+            if (prevStart != NULL) {
+                if(prevStart == start) {
+                    printExtendsCycle(currentClass);
+                    success = 0;
+                }
+
+                break; 
+            }
+            
+            mapInsert(&passed, currentClass->className, start);
+        }
+    }
+
+    mapFree(&passed);
+    return success;
+}
+
+
+int resolveClassExtends(SemanticProgram* semantic) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+        semanticClass->parent = resolveSuperclass(semantic, semanticClass->classDecl);
+
+        if (semanticClass->parent == NULL) {
+            success = 0;
+        }
+    }
+
+    return checkExtendsCycle(semantic) && success;
+}
+
+
 /*
 НЕСМЕШНЫЕ ПРИКОЛЫ:
 
@@ -1059,6 +1149,10 @@ int octavia_stage1(SemanticProgram* semantic) {
 
 
 int octavia_stage2(SemanticProgram* semantic) {
+    if (!resolveClassExtends(semantic)) {
+        return 0; //пока тут оставлю выход, а то все сломается и умрет, потом исправить не забыть
+    }    
+    
     int success = 1;
 
     for (size_t i = 0; i < mapSize(&semantic->functions); i++) {
