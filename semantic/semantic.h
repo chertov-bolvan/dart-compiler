@@ -10,6 +10,9 @@
 typedef struct JvmConstant JvmConstant;
 typedef struct ConstantsTable ConstantsTable;
 
+typedef struct LocalScope LocalScope;
+typedef struct LocalDeclaration LocalDeclaration;
+
 
 typedef enum SemanticFuncType {
     SemanticFunction, SemanticMethod, SemanticGetter, SemanticSetter, SemanticConstructor
@@ -47,6 +50,8 @@ typedef struct SemanticContext {
     struct SemanticProgram* semantic;
     struct SemanticClass* currentClass;
     struct SemanticFunc* currentFunc;
+
+    struct LocalScope* scope;
 
     TypeStep* typeStep;
 } SemanticContext;
@@ -142,6 +147,28 @@ typedef struct SemanticFunc {
 } SemanticFunc;
 
 
+// ----область видимости----
+struct LocalScope {
+    Map locals; // ключ - имя переменной 
+    struct LocalScope* parent;
+};
+
+struct LocalDeclaration {
+    SemanticType* type;
+    VarDeclModifier modifer;
+};
+
+
+void enterScope(SemanticContext* context, LocalScope* scope);
+void leaveScope(SemanticContext* context);
+
+LocalDeclaration* findLocal(SemanticContext* context, char* id);
+
+int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier);
+int addParametersToScope(SemanticContext* context, SemanticFunc* func);
+
+// ----область видимости----
+
 
 
 
@@ -201,6 +228,7 @@ int equalsJC(JvmConstant constant1, JvmConstant constant2);
 // Здесь могла быть реклама вашего автосервиса
 int octavia_stage1(SemanticProgram* semantic);
 int octavia_stage2(SemanticProgram* semantic);
+int octavia_stage3(SemanticProgram* semantic);
 
 void octavia_stock(SemanticProgram* semantic);
 

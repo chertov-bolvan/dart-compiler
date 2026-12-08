@@ -987,6 +987,68 @@ char* getDescriptor(SemanticType* type) {
 }
 
 
+// ----область видимости----
+void enterScope(SemanticContext* context, LocalScope* scope) {
+    scope->parent = context->scope;
+    context->scope = scope;
+}
+
+
+void leaveScope(SemanticContext* context) {
+    LocalScope* scope = context->scope;
+    context->scope = scope->parent;
+
+    freeMapValues(&scope->locals);
+}
+
+
+LocalDeclaration* findLocal(SemanticContext* context, char* id) {
+    for (LocalScope* scope = context->scope; scope != NULL; scope = scope->parent) {
+        LocalDeclaration* decl = mapGet(&scope->locals, id);
+
+        if (decl != NULL)
+            return decl;
+    }
+
+    return NULL;
+}
+
+
+int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier) {
+    Map locals = context->scope->locals;
+
+    if (mapGet(&locals, id) != NULL) {
+        duplicateDefinition(id);
+        return 0;
+    }
+
+    LocalDeclaration* decl = calloc(1, sizeof(SemanticFunc));
+    decl->modifer = modifier;
+    decl->type = type;
+
+    if (!mapInsert(&locals, id, decl)) {
+        free(decl);
+        return 0;
+    }
+
+    return 1;
+}
+
+
+int addParametersToScope(SemanticContext* context, SemanticFunc* func) {
+    for (int i = 0; i < mapSize(&func->parameters); i++) {
+        SemanticParam* param = mapValueAt(&func->parameters, i);
+
+        if (!declareLocal(context, param->paramNode->id, param->type, NoModifier))
+            return 0;
+    }
+
+    return 1;
+}
+
+// ----область видимости----
+
+
 /*
 НЕСМЕШНЫЕ ПРИКОЛЫ:
 
@@ -1084,6 +1146,14 @@ int octavia_stage2(SemanticProgram* semantic) {
 
     return success;
 }
+
+
+int octavia_stage3(SemanticProgram* semantic) {
+
+}
+
+
+
 
 
 void freeMapValues(Map* map) {
