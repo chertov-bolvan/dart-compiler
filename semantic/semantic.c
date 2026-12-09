@@ -1304,7 +1304,7 @@ int registerDefaultConstructorForClass(SemanticProgram* semantic, SemanticClass*
 int registerDefaultConstructors(SemanticProgram* semantic) {
     SemanticClass* objectClass = mapGet(&semantic->baseClasses, "Object");
 
-    if (objectClass == NULL || registerDefaultConstructorForClass(semantic, objectClass, "Object")) {
+    if (objectClass == NULL || !registerDefaultConstructorForClass(semantic, objectClass, "Object")) {
         return 0;
     }
 
@@ -1340,7 +1340,7 @@ int checkDefaultSuperConstructor(SemanticFunc* constructor) {
 
         for (size_t i = 0; i < mapSize(&target->parameters); i++) {
             SemanticParam* param = mapValueAt(&target->parameters, i);
-            ParamType type = param->paramNode->type;
+            ParamType type = param->paramNode->paramType;
 
             if (type == RequiredPositionalType || type == RequiredNamedType) {
                 hasRequiredParams = 1;
@@ -1354,7 +1354,7 @@ int checkDefaultSuperConstructor(SemanticFunc* constructor) {
     }
 
     if (constructor->isSemanticCreatedConstructor) {
-        fprintf(stderr, "The superclass '%s' doesn't have a zero argument constructor. Try declaring a zero argument constructor in '%s', or declaring a constructor in %s that explicitly invokes a constructor in '%s'.\n", parent->className, parent->className, constructor->owner, parent->className);
+        fprintf(stderr, "The superclass '%s' doesn't have a zero argument constructor. Try declaring a zero argument constructor in '%s', or declaring a constructor in %s that explicitly invokes a constructor in '%s'.\n", parent->className, parent->className, constructor->owner->className, parent->className);
     }
     else if(target == NULL) {
         fprintf(stderr, "The class '%s' doesn't have an unnamed constructor. Try defining an unnamed constructor in '%s', or invoking a different constructor.\n", parent->className, parent->className);
