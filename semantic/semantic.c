@@ -1320,6 +1320,74 @@ int registerDefaultConstructors(SemanticProgram* semantic) {
 }
 
 
+int checkDefaultSuperConstructor(SemanticFunc* constructor) {
+    if (constructor->constructor->superConstructor != NULL) {
+        return 1;
+    }
+
+    SemanticClass* parent = constructor->owner->parent;
+    if (parent == NULL) {
+        return 1;
+    }
+
+    SemanticFunc* target = parent->unnamedConstructor;
+    int hasRequiredParams = 0;
+
+    if (target != NULL) {
+        if (!target->signatureValid) {
+            return 1;
+        }
+
+        for (size_t i = 0; i < mapSize(&target->parameters); i++) {
+            SemanticParam* param = mapValueAt(&target->parameters, i);
+            ParamType type = param->paramNode->type;
+
+            if (type == RequiredPositionalType || type == RequiredNamedType) {
+                hasRequiredParams = 1;
+                break;
+            }
+        }
+    }
+
+    if (target != NULL && !hasRequiredParams) {
+        return 1;
+    }
+
+    if (constructor->isSemanticCreatedConstructor) {
+        fprintf(stderr, "The superclass '%s' doesn't have a zero argument constructor. Try declaring a zero argument constructor in '%s', or declaring a constructor in %s that explicitly invokes a constructor in '%s'.\n", parent->className, parent->className, constructor->owner, parent->className);
+    }
+    else if(target == NULL) {
+        fprintf(stderr, "The class '%s' doesn't have an unnamed constructor. Try defining an unnamed constructor in '%s', or invoking a different constructor.\n", parent->className, parent->className);
+    }
+    else {
+        fprintf(stderr, "The implicitly invoked unnamed constructor from '%s' has required parameters. Try adding an explicit super parameter with the required arguments.\n", parent->className);
+    }
+
+    return 0;
+}
+
+
+int checkDefaultSuperConstructors(SemanticProgram* semantic) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+
+        if (semanticClass->unnamedConstructor != NULL && !checkDefaultSuperConstructor(semanticClass->unnamedConstructor)) {
+            success = 0;
+        }
+
+        for (size_t j = 0; j < mapSize(&semanticClass->namedConstructors); j++) {
+            if (!checkDefaultSuperConstructor(mapValueAt(&semanticClass->namedConstructors, j))) {
+                success = 0;
+            }
+        }
+    }
+
+    return success;
+}
+
+
 
 // вспомогательный функции работы с классами dart
 
@@ -1529,6 +1597,7 @@ int octavia_stage2(SemanticProgram* semantic) {
     success = checkMethodOverrides(semantic) && success;
     success = checkAbstractMethods(semantic) && success;
     success = registerDefaultConstructors(semantic) && success;
+    success = checkDefaultSuperConstructors(semantic) && success;
 
     SemanticContext* context = calloc(1, sizeof(SemanticContext));
     context->semantic = semantic;
