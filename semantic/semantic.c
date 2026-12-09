@@ -10,6 +10,8 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
 
+void freeMapValues(Map* map);
+
 
 
 void duplicateDefinition(const char* id) {
@@ -757,6 +759,10 @@ ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar) 
 
 
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
+    LocalDeclaration* local = findLocal(context, id);
+    if (local != NULL)
+        return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
+
     SemanticProgram* semantic = context->semantic;
     SemanticVar* semanticVar = mapGet(&semantic->globalVars, id);
 
@@ -1042,6 +1048,11 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
 
 
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
+    if (findLocal(context, expr->id) != NULL) {
+        fputs("The expression doesn't evaluate to a function, so it can't be", stderr);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
     SemanticProgram* semantic = context->semantic;
     SemanticFunc* target = mapGet(&semantic->functions, expr->id);
 
@@ -1295,14 +1306,14 @@ LocalDeclaration* findLocal(SemanticContext* context, char* id) {
 
 
 int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier) {
-    Map locals = context->scope->locals;
+    Map* locals = &context->scope->locals;
 
     if (mapGet(&locals, id) != NULL) {
         duplicateDefinition(id);
         return 0;
     }
 
-    LocalDeclaration* decl = calloc(1, sizeof(SemanticFunc));
+    LocalDeclaration* decl = calloc(1, sizeof(*decl));
     decl->modifer = modifier;
     decl->type = type;
 
