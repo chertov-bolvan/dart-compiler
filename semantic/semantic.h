@@ -171,6 +171,15 @@ int addParametersToScope(SemanticContext* context, SemanticFunc* func);
 // ----область видимости----
 
 
+// ----анализ stmt----
+
+int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl);
+int analizeReturn(SemanticContext* context, ExprNode* expr);
+
+int analizeStmt(SemanticContext* context, StmtNode* stmt);
+
+// ----анализ stmt----
+
 
 
 struct ConstantsTable {
