@@ -1120,7 +1120,7 @@ LocalDeclaration* findLocal(SemanticContext* context, char* id) {
 int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier) {
     Map* locals = &context->scope->locals;
 
-    if (mapGet(&locals, id) != NULL) {
+    if (mapGet(locals, id) != NULL) {
         duplicateDefinition(id);
         return 0;
     }
@@ -1129,7 +1129,7 @@ int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDecl
     decl->modifer = modifier;
     decl->type = type;
 
-    if (!mapInsert(&locals, id, decl)) {
+    if (!mapInsert(locals, id, decl)) {
         free(decl);
         return 0;
     }
@@ -1151,6 +1151,121 @@ int addParametersToScope(SemanticContext* context, SemanticFunc* func) {
 
 // ----область видимости----
 
+
+// ----анализ stmt----
+
+int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl) {
+    SemanticType* declaredType = NULL;
+
+    if (decl->type != NULL) {
+        declaredType = resolveType(context->semantic, decl->type, 0);
+
+        if (declaredType == NULL)
+            return 0;
+    }
+
+    int success = 1;
+
+    for (VarDeclaratorNode* var = decl->declarators; var != NULL; var = var->next) {
+        SemanticType* type = declaredType;
+
+        if (var->init == NULL) {
+            if (declaredType == NULL || decl->modifier != NoModifier) {
+                fprintf(stderr, "The constant '%s' must be initialized.\n", var->id);
+                type = NULL;
+            }
+        }
+        else {
+            ExprResult value = analyzeValueExpr(context, var->init, declaredType);
+
+            if (value.state != ExprTyped)
+                type = NULL;
+            else if (declaredType == NULL)
+                type = value.type; 
+            else if (checkAssignable(context, value.type, declaredType) != ExprTyped) {
+                fputs("A value of type '", stderr);
+                printSemanticType(value.type);
+                fputs("' can't be assigned to a variable of type '", stderr);
+                printSemanticType(declaredType);
+                fputs("'\n", stderr);
+                fputs("Try changing the type of the variable, or casting the right-hand type to '", stderr);
+                printSemanticType(declaredType);
+                fputs("'.\n", stderr);
+                type = NULL;
+            }
+        }
+
+        if (!declareLocal(context, var->id, type, decl->modifier) || type == NULL)
+            success = 0;
+    }
+
+    return success;
+}
+
+int analizeReturn(SemanticContext* context, ExprNode* expr) {
+    SemanticType* returnType = context->currentFunc->returnType;
+    int isReturnVoid = returnType->type == SemanticTypeVoid;
+
+    if (expr == NULL) {
+        if (isReturnVoid)
+            return 1;
+
+        fputs("The return value is missing after 'return'.", stderr);
+        return 0;
+    }
+
+    ExprResult value = isReturnVoid ? analyzeExpr(context, expr, returnType) : analyzeValueExpr(context, expr, returnType);
+
+    if (value.state != ExprTyped) 
+        return 0;
+
+    if (checkAssignable(context, value.type, returnType) == ExprTyped || isReturnVoid && value.type->type == SemanticTypeVoid)
+        return 1;
+
+    fputs("A value of type '", stderr);
+    printSemanticType(value.type);
+    fprintf(stderr, "' can't be returned from the function '%s' because it has a return type of '", context->currentFunc->name);
+    printSemanticType(returnType);
+    fputs("'.\n", stderr);
+    return 0;
+}
+
+
+int analizeStmt(SemanticContext* context, StmtNode* stmt) {
+    switch (stmt->type) {
+    case BlockType: {
+        LocalScope scope = {0};
+        enterScope(context, &scope);
+
+        int success = 1;
+        for (StmtNode* child = stmt->body; child != NULL; child = child->next) {
+            if (!analizeStmt(context, child))
+                success = 0;
+        }
+
+        leaveScope(context);
+        return success;
+    }
+
+    case VarDeclType: 
+        return analizeLocalVarDecl(context, stmt->varDeclNode);
+
+    case ExprType: 
+        return analyzeExpr(context, stmt->exprNode, NULL).state == ExprTyped;
+
+    case ReturnType: 
+        return analizeReturn(context, stmt->exprNode);
+
+    case EmptyType: {
+        return 1;
+    }
+    
+    default:
+        return 0;
+    }
+}
+
+// ----анализ stmt----
 
 
 /*
