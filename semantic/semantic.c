@@ -1661,7 +1661,34 @@ int octavia_stage2(SemanticProgram* semantic) {
 
 
 int octavia_stage3(SemanticProgram* semantic) {
+    int success = 1;
 
+    for (int i = 0; i < mapSize(&semantic->functions); i++) {
+        SemanticFunc* func = mapValueAt(&semantic->functions, i);
+
+        if (!func->signatureValid) {
+            success = 0;
+            continue;
+        }
+
+        StmtNode* body = func->func->body;
+        if (body == NULL)
+            continue;
+
+        SemanticContext context = {0};
+        context.semantic = semantic;
+        context.currentFunc = func;
+
+        LocalScope parameterScope = {0};
+        enterScope(&context, &parameterScope);
+
+        if (!addParametersToScope(&context, func) || !analizeStmt(&context, body))
+            success = 0;
+
+        leaveScope(&context);
+    }
+
+    return success;
 }
 
 
