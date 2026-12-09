@@ -1212,6 +1212,73 @@ int resolveClassExtends(SemanticProgram* semantic) {
 }
 
 
+int checkSelectedClassMethods(SemanticClass* semanticClass) {
+    Map requiredMethods = {0};
+    Map implementedMethods = {0};
+    int collectRequirements = 1;
+
+    for (SemanticClass* current = semanticClass; current != NULL && current->classDecl != NULL; current = current->parent) {
+
+        if (current != semanticClass && current->classDecl->classModifier != AbstractClassModifier) {
+            collectRequirements = 0;
+        }
+
+        for (size_t i = 0; i < mapSize(&current->methods); i++) {
+            SemanticFunc* method = mapValueAt(&current->methods, i);
+
+            if (method->isStatic) {
+                continue;
+            }
+
+            if (method->func->body != NULL) {
+                mapInsert(&implementedMethods, method->name, method);
+            }
+            else if (collectRequirements) {
+                mapInsert(&requiredMethods, method->name, method);
+            }
+        }
+    }
+
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&requiredMethods); i++) {
+        SemanticFunc* method = mapValueAt(&requiredMethods, i);
+
+        if (mapGet(&implementedMethods, method->name) == NULL) {
+            if (method->owner == semanticClass) {
+                fprintf(stderr, "'%s' must have a method body because '%s' isn't abstract. Try making '%s' abstract, or adding a body to '%s'.\n", method->name, semanticClass->className, semanticClass->className, method->name);
+
+                success = 0;
+            }
+            else {
+                fprintf(stderr, "Missing concrete implementation of '%s.%s'. Try implementing the missing method, or make the class '%s' abstract.\n", method->owner->className, method->name, semanticClass->className);
+            }
+
+            success = 0;
+        }
+    }
+
+    mapFree(&requiredMethods);
+    mapFree(&implementedMethods);
+
+    return success;
+}
+
+
+int checkAbstractMethods(SemanticProgram* semantic) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+
+        if (semanticClass->classDecl->classModifier != AbstractClassModifier && !checkSelectedClassMethods(semanticClass)) {
+            success = 0;
+        }
+    }
+
+    return success;
+}
+
 
 
 
@@ -1421,6 +1488,7 @@ int octavia_stage2(SemanticProgram* semantic) {
     success = resolveClassMemberTypes(semantic) && success;
     success = resolveGlobalVarTypes(semantic) && success;
     success = checkMethodOverrides(semantic) && success;
+    success = checkAbstractMethods(semantic) && success;
 
     SemanticContext* context = calloc(1, sizeof(SemanticContext));
     context->semantic = semantic;
