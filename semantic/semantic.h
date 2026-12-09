@@ -137,6 +137,7 @@ typedef struct SemanticFunc {
 
     struct FuncDeclNode* func;
     struct ConstructorDeclNode* constructor;
+    int isSemanticCreatedConstructor;
 
     uint16_t nameConstNum;
     uint16_t descriptorConstNum;

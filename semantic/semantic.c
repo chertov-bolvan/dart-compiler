@@ -1280,6 +1280,45 @@ int checkAbstractMethods(SemanticProgram* semantic) {
 }
 
 
+int registerDefaultConstructorForClass(SemanticProgram* semantic, SemanticClass* semanticClass, const char* classId) {
+    if (semanticClass->unnamedConstructor != NULL || mapSize(&semanticClass->namedConstructors) != 0) {
+        return 1;
+    }
+
+    SemanticFunc* constructor = calloc(1, sizeof(SemanticFunc));
+    constructor->constructor = createConstructorDecl(classId, NULL, NULL, NULL, NULL);
+
+    constructor->type = SemanticConstructor;
+    constructor->owner = semanticClass;
+    constructor->isSemanticCreatedConstructor = 1;
+
+    if (!resolveFunctionSignature(semantic, constructor)) {
+        return 0;
+    }
+
+    semanticClass->unnamedConstructor = constructor;
+    return 1;
+}
+
+
+int registerDefaultConstructors(SemanticProgram* semantic) {
+    SemanticClass* objectClass = mapGet(&semantic->baseClasses, "Object");
+
+    if (objectClass == NULL || registerDefaultConstructorForClass(semantic, objectClass, "Object")) {
+        return 0;
+    }
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+
+        if (!registerDefaultConstructorForClass(semantic, semanticClass, semanticClass->className)) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 
 
 // вспомогательный функции работы с классами dart
@@ -1604,6 +1643,7 @@ int octavia_stage2(SemanticProgram* semantic) {
     success = resolveGlobalVarTypes(semantic) && success;
     success = checkMethodOverrides(semantic) && success;
     success = checkAbstractMethods(semantic) && success;
+    success = registerDefaultConstructors(semantic) && success;
 
     SemanticContext* context = calloc(1, sizeof(SemanticContext));
     context->semantic = semantic;
