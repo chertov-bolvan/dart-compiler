@@ -360,12 +360,21 @@ SemanticType* resolveType(SemanticProgram* semantic, const TypeNode* typeNode, i
 
 
 int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFunc) {
-    const FuncDeclNode* funcDecl = semanticFunc->func;
+    const ParamNode* parameters;
 
-    semanticFunc->returnType = resolveType(semantic, funcDecl->type, 0);
-    int success = (semanticFunc->returnType != NULL) ? 1 : 0;
+    if (semanticFunc->type == SemanticConstructor) {
+        parameters = semanticFunc->constructor->parameters;
+        semanticFunc->returnType = getSemanticType(semantic, SemanticTypeVoid, NULL, NULL);
+    }
+    else {
+        const FuncDeclNode* funcDecl = semanticFunc->func;
+        parameters = funcDecl->parameters;
+        semanticFunc->returnType = resolveType(semantic, funcDecl->type, 0);
+    }
 
-    for (ParamNode* paramNode = funcDecl->parameters; paramNode != NULL; paramNode = paramNode->next) {
+    int success = semanticFunc->returnType != NULL;
+
+    for (ParamNode* paramNode = parameters; paramNode != NULL; paramNode = paramNode->next) {
         SemanticType* paramType = resolveType(semantic, paramNode->type, 0);
 
         if (paramType == NULL) {
@@ -391,6 +400,59 @@ int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFu
 
     semanticFunc->signatureValid = success;
     return success;
+}
+
+
+int resolveFuncSignaturesInMap(SemanticProgram* semantic, const Map* functions) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(functions); i++) {
+        SemanticFunc* semanticFunc = mapValueAt(functions, i);
+
+        if (!resolveFunctionSignature(semantic, semanticFunc)) {
+            success = 0;
+        }
+    }
+
+    return success;
+}
+
+
+int resolveClassMemberTypes(SemanticProgram* semantic) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+
+        for (size_t j = 0; j < mapSize(&semanticClass->fields); j++) {
+            SemanticVar* field = mapValueAt(&semanticClass->fields, j);
+
+            if (field->declType == NULL) {
+                // НЕ ЗАБЫТЬ ДОДЕЛТАЬ
+                continue;
+            }
+
+            field->type = resolveType(semantic, field->declType, 0);
+            if (field->type != NULL) {
+                field->typeState = VarTypeResolved;
+            } 
+            else {
+                field->typeState = VarTypeFailed;
+                success = 0;
+            }
+        }
+
+        success = resolveFuncSignaturesInMap(semantic, &semanticClass->methods) && success;
+        success = resolveFuncSignaturesInMap(semantic, &semanticClass->getters) && success;
+        success = resolveFuncSignaturesInMap(semantic, &semanticClass->setters) && success;
+        success = resolveFuncSignaturesInMap(semantic, &semanticClass->namedConstructors) && success;
+
+        if (semanticClass->unnamedConstructor != NULL && !resolveFunctionSignature(semantic, semanticClass->unnamedConstructor)) {
+            success = 0;
+        }
+    }
+
+    return success;   
 }
 
 
@@ -741,6 +803,129 @@ ExprState checkAssignable(SemanticContext* context, SemanticType* value, Semanti
 }
 
 
+SemanticFunc* findExtendsMethod(SemanticClass* parent, const char* name) {
+    while (parent != NULL) {
+        SemanticFunc* method = mapGet(&parent->methods, name);
+
+        if (method != NULL && !method->isStatic) {
+            return method;
+        }
+
+        parent = parent->parent;
+    }
+
+    return NULL;
+}
+
+
+int hasSameMethodSignature(SemanticFunc* method, SemanticFunc* extendsMethod) {
+    if (method->returnType != extendsMethod->returnType || mapSize(&method->parameters) != mapSize(&extendsMethod->parameters)) {
+        return 0;
+    }
+
+    for (size_t i = 0; i < mapSize(&extendsMethod->parameters); i++) {
+        SemanticParam* baseParam = mapValueAt(&extendsMethod->parameters, i);
+        ParamNode* baseNode = baseParam->paramNode;
+        SemanticParam* param;
+
+        if (baseNode->paramType == RequiredPositionalType || baseNode->paramType == OptionalPositionType) {
+            param = mapValueAt(&method->parameters, i);
+        }
+        else {
+            param = mapGet(&method->parameters, baseNode->id);
+        }
+
+        if (param == NULL || param->paramNode->paramType != baseNode->paramType || param->type != baseParam->type) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
+void printMethodSignature(const SemanticFunc* method) {
+    printSemanticType(method->returnType);
+    fputs(" Function(", stderr);
+
+    char groupEnd = '\0';
+
+    for (size_t i = 0; i < mapSize(&method->parameters); i++) {
+        SemanticParam* param = mapValueAt(&method->parameters, i);
+        ParamNode* node = param->paramNode;
+
+        int isNamed = node->paramType == RequiredNamedType || node->paramType == OptionalNamedType;
+
+        if (i > 0) {
+            fputs(", ", stderr);
+        }
+
+        if (groupEnd == '\0') {
+            if (node->paramType == OptionalPositionType) {
+                fputs("[", stderr);
+                groupEnd = ']';
+            }
+            else if (isNamed) {
+                fputs("{", stderr);
+                groupEnd = '}';
+            }
+        }
+
+        if (node->paramType == RequiredNamedType) {
+            fputs("required ", stderr);
+        }
+
+        printSemanticType(param->type);
+        if (isNamed) {
+            fprintf(stderr, " %s", node->id);
+        }
+    }
+
+    if (groupEnd != '\0') {
+        fputc(groupEnd, stderr);
+    }
+
+    fputs(")", stderr);
+}
+
+
+int checkMethodOverrides(SemanticProgram* semantic) {
+    Map* classes = &semantic->classes;
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(classes, i);
+
+        for (size_t j = 0; j < mapSize(&semanticClass->methods); j++) {
+            SemanticFunc* method = mapValueAt(&semanticClass->methods, j);
+
+            if (method->isStatic || !method->signatureValid) {
+                continue;
+            }
+
+            SemanticFunc* extendsMethod = findExtendsMethod(semanticClass->parent, method->name);
+
+            if (extendsMethod == NULL || !extendsMethod->signatureValid || hasSameMethodSignature(method, extendsMethod)) {
+                continue;
+            }
+            else {
+                fprintf(stderr, "'%s.%s' ('", method->owner->className, method->name);
+                printMethodSignature(method);
+
+                fprintf(stderr, "') isn't a valid override of '%s.%s' ('", extendsMethod->owner->className, extendsMethod->name);
+                printMethodSignature(extendsMethod);
+
+                fputs("').\n", stderr);
+
+                success = 0;
+            }
+        }
+    }
+
+    return success;
+}
+
+
 ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgNode* arguments) {
     Map* parameters = &target->parameters;
 
@@ -933,67 +1118,6 @@ int checkGlobalInitializer(SemanticContext* context, SemanticVar* semanticVar) {
 }
 
 
-// вспомогательный функции работы с классами dart
-
-int registerBaseClass(SemanticProgram* semantic) {
-    struct {
-        char* name;
-        char* classJvmName;
-        char* parentName;
-        SemanticTypeEnum type;
-    } classes[7] = {
-        {"Object", "dart_objects/DartObject", NULL, SemanticTypeClass},
-        {"num", "dart_objects/DartNum", "Object", SemanticTypeClass},
-        {"int", "dart_objects/DartInt", "num", SemanticTypeInt},
-        {"double", "dart_objects/DartDouble", "num", SemanticTypeDouble},
-        {"bool", "dart_objects/DartBool", "Object", SemanticTypeBool},
-        {"String", "dart_objects/DartString", "Object", SemanticTypeString},
-        {"List", "dart_objects/DartList", "Object", SemanticTypeArray},
-    };
-
-    for (int i = 0; i < 7; i++) {
-        SemanticClass* class = calloc(1, sizeof(SemanticClass));
-
-        if (class == NULL)
-            return 0;
-
-        class->className = classes[i].name;
-        class->classJvmName = classes[i].classJvmName;
-        class->instanceType = classes[i].type;
-
-        if (classes[i].parentName != NULL)
-            class->parent = mapGet(&semantic->baseClasses, classes[i].parentName);
-
-        if (!mapInsert(&semantic->baseClasses, classes[i].name, class)) {
-            free(class);
-            return 0;
-        }
-    }
-
-    return 1;
-}
-
-
-char* getDescriptor(SemanticType* type) {
-    if (type == NULL)
-        return NULL;
-
-    if (type->type == SemanticTypeVoid)
-        return strdup("V");
-
-    if (type->semanticClass == NULL || type->semanticClass->classJvmName == NULL)
-        return NULL;
-
-    char* name = type->semanticClass->classJvmName;
-    int size = strlen(name) + 3;
-    char* descriptor = malloc(size);
-
-    snprintf(descriptor, size, "L%s;", name);
-
-    return descriptor;    
-}
-
-
 SemanticClass* resolveSuperclass(SemanticProgram* semantic, ClassDeclNode* classDecl) {
     SemanticClass* objectClass = mapGet(&semantic->baseClasses, "Object");
     const char* parentId = classDecl->parentId;
@@ -1085,6 +1209,137 @@ int resolveClassExtends(SemanticProgram* semantic) {
     }
 
     return checkExtendsCycle(semantic) && success;
+}
+
+
+int checkSelectedClassMethods(SemanticClass* semanticClass) {
+    Map requiredMethods = {0};
+    Map implementedMethods = {0};
+    int collectRequirements = 1;
+
+    for (SemanticClass* current = semanticClass; current != NULL && current->classDecl != NULL; current = current->parent) {
+
+        if (current != semanticClass && current->classDecl->classModifier != AbstractClassModifier) {
+            collectRequirements = 0;
+        }
+
+        for (size_t i = 0; i < mapSize(&current->methods); i++) {
+            SemanticFunc* method = mapValueAt(&current->methods, i);
+
+            if (method->isStatic) {
+                continue;
+            }
+
+            if (method->func->body != NULL) {
+                mapInsert(&implementedMethods, method->name, method);
+            }
+            else if (collectRequirements) {
+                mapInsert(&requiredMethods, method->name, method);
+            }
+        }
+    }
+
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&requiredMethods); i++) {
+        SemanticFunc* method = mapValueAt(&requiredMethods, i);
+
+        if (mapGet(&implementedMethods, method->name) == NULL) {
+            if (method->owner == semanticClass) {
+                fprintf(stderr, "'%s' must have a method body because '%s' isn't abstract. Try making '%s' abstract, or adding a body to '%s'.\n", method->name, semanticClass->className, semanticClass->className, method->name);
+
+                success = 0;
+            }
+            else {
+                fprintf(stderr, "Missing concrete implementation of '%s.%s'. Try implementing the missing method, or make the class '%s' abstract.\n", method->owner->className, method->name, semanticClass->className);
+            }
+
+            success = 0;
+        }
+    }
+
+    mapFree(&requiredMethods);
+    mapFree(&implementedMethods);
+
+    return success;
+}
+
+
+int checkAbstractMethods(SemanticProgram* semantic) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+
+        if (semanticClass->classDecl->classModifier != AbstractClassModifier && !checkSelectedClassMethods(semanticClass)) {
+            success = 0;
+        }
+    }
+
+    return success;
+}
+
+
+
+
+// вспомогательный функции работы с классами dart
+
+int registerBaseClass(SemanticProgram* semantic) {
+    struct {
+        char* name;
+        char* classJvmName;
+        char* parentName;
+        SemanticTypeEnum type;
+    } classes[7] = {
+        {"Object", "dart_objects/DartObject", NULL, SemanticTypeClass},
+        {"num", "dart_objects/DartNum", "Object", SemanticTypeClass},
+        {"int", "dart_objects/DartInt", "num", SemanticTypeInt},
+        {"double", "dart_objects/DartDouble", "num", SemanticTypeDouble},
+        {"bool", "dart_objects/DartBool", "Object", SemanticTypeBool},
+        {"String", "dart_objects/DartString", "Object", SemanticTypeString},
+        {"List", "dart_objects/DartList", "Object", SemanticTypeArray},
+    };
+
+    for (int i = 0; i < 7; i++) {
+        SemanticClass* class = calloc(1, sizeof(SemanticClass));
+
+        if (class == NULL)
+            return 0;
+
+        class->className = classes[i].name;
+        class->classJvmName = classes[i].classJvmName;
+        class->instanceType = classes[i].type;
+
+        if (classes[i].parentName != NULL)
+            class->parent = mapGet(&semantic->baseClasses, classes[i].parentName);
+
+        if (!mapInsert(&semantic->baseClasses, classes[i].name, class)) {
+            free(class);
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
+char* getDescriptor(SemanticType* type) {
+    if (type == NULL)
+        return NULL;
+
+    if (type->type == SemanticTypeVoid)
+        return strdup("V");
+
+    if (type->semanticClass == NULL || type->semanticClass->classJvmName == NULL)
+        return NULL;
+
+    char* name = type->semanticClass->classJvmName;
+    int size = strlen(name) + 3;
+    char* descriptor = malloc(size);
+
+    snprintf(descriptor, size, "L%s;", name);
+
+    return descriptor;    
 }
 
 
@@ -1344,17 +1599,11 @@ int octavia_stage2(SemanticProgram* semantic) {
         return 0; //пока тут оставлю выход, а то все сломается и умрет, потом исправить не забыть
     }    
     
-    int success = 1;
-
-    for (size_t i = 0; i < mapSize(&semantic->functions); i++) {
-        SemanticFunc* semanticFunc = mapValueAt(&semantic->functions, i);
-
-        if (!resolveFunctionSignature(semantic, semanticFunc)) {
-            success = 0;
-        }
-    }
-
+    int success = resolveFuncSignaturesInMap(semantic, &semantic->functions);
+    success = resolveClassMemberTypes(semantic) && success;
     success = resolveGlobalVarTypes(semantic) && success;
+    success = checkMethodOverrides(semantic) && success;
+    success = checkAbstractMethods(semantic) && success;
 
     SemanticContext* context = calloc(1, sizeof(SemanticContext));
     context->semantic = semantic;
