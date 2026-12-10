@@ -1593,6 +1593,45 @@ int analizeReturn(SemanticContext* context, ExprNode* expr) {
 }
 
 
+int analyzeCondition(SemanticContext* context, ExprNode* expr) {
+    SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
+    ExprResult result = analyzeValueExpr(context, expr, boolType);
+
+    if (result.state != ExprTyped)
+        return 0;
+
+    if (result.type->type != SemanticTypeBool) {
+        fputs("Conditions must have a static type of 'bool'.", stderr);
+        return 0;
+    }
+
+    return 1;
+}
+
+
+int analyzeSubstatement(SemanticContext* context, StmtNode* stmt) {
+    if (stmt->type == BlockType)
+        return analizeStmt(context, stmt);
+
+    LocalScope scope = {0};
+    enterScope(context, &scope);
+
+    int success = analizeStmt(context, stmt);
+    leaveScope(context);
+
+    return success;
+}
+
+
+int analyzeLoopBody(SemanticContext* context, StmtNode* body) {
+    context->cycleDead++;
+    int success = analyzeSubstatement(context, body);
+    context->cycleDead--;
+
+    return success;
+}
+
+
 int analizeStmt(SemanticContext* context, StmtNode* stmt) {
     switch (stmt->type) {
     case BlockType: {
@@ -1618,8 +1657,68 @@ int analizeStmt(SemanticContext* context, StmtNode* stmt) {
     case ReturnType: 
         return analizeReturn(context, stmt->exprNode);
 
-    case EmptyType: {
+    case EmptyType:
         return 1;
+
+    case ForType: {
+        LocalScope scope = {0};
+        enterScope(context, &scope);
+        int success = 1;
+
+        if (stmt->forInit != NULL && !analizeStmt(context, stmt->forInit))
+            success = 0;
+
+        if (stmt->exprNode != NULL && !analyzeCondition(context, stmt->exprNode))
+            success = 0;
+
+        for (ExprNode* forUpd = stmt->forUpd; forUpd != NULL; forUpd = forUpd->next) {
+            ExprResult result = analyzeExpr(context, forUpd, NULL);
+
+            if (result.state != ExprTyped)
+                success = 0;
+        }
+
+        if (!analyzeLoopBody(context, stmt->body))
+            success = 0;
+
+        leaveScope(context);
+        return success;
+    }
+
+    case WhileType: {
+        int conditionOk = analyzeCondition(context, stmt->exprNode);
+        int bodyOk = analyzeLoopBody(context, stmt->body);
+
+        return conditionOk && bodyOk;
+    }
+
+    case DoWhileType: {
+        int conditionOk = analyzeLoopBody(context, stmt->body);
+        int bodyOk = analyzeCondition(context, stmt->exprNode);
+
+        return conditionOk && bodyOk;
+    }
+
+    case IfType: {
+        int conditionOk = analyzeCondition(context, stmt->exprNode);
+        int isTrue = analyzeSubstatement(context, stmt->trueBranch);
+        int isFalse = 1;
+
+        if (stmt->falseBranch != NULL)
+            isFalse = analyzeSubstatement(context, stmt->falseBranch);
+
+        return conditionOk && isFalse && isTrue;
+    }
+
+    case BreakType:
+    case ContinueType: {
+        if (context->cycleDead != 0)
+            return 1;
+        
+        char* keyword = stmt->type == BreakType ? "break" : "continue";
+        fprintf(stderr, "A %s statement can't be used outside of a loop or switch statement.\nTry removing the %s statement.\n", keyword, keyword);
+        
+        return 0;
     }
     
     default:

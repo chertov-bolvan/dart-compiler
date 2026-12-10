@@ -54,6 +54,8 @@ typedef struct SemanticContext {
     struct LocalScope* scope;
 
     TypeStep* typeStep;
+
+    uint32_t cycleDead;
 } SemanticContext;
 
 
@@ -175,6 +177,10 @@ int addParametersToScope(SemanticContext* context, SemanticFunc* func);
 
 int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl);
 int analizeReturn(SemanticContext* context, ExprNode* expr);
+
+int analyzeCondition(SemanticContext* context, ExprNode* expr);
+int analyzeSubstatement(SemanticContext* context, StmtNode* stmt);
+int analyzeLoopBody(SemanticContext* context, StmtNode* body);
 
 int analizeStmt(SemanticContext* context, StmtNode* stmt);
 
