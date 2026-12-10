@@ -9,6 +9,8 @@
 ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType);
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
+ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr);
+ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr);
 
 void freeMapValues(Map* map);
 
@@ -668,6 +670,10 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
             return analyzeIdentifier(context, expr->id);
         case FuncType:
             return analyzeFuncCall(context, expr);
+        case NewClassType:
+            return analyzeNewExpr(context, expr);
+        case MethodType:
+            return analyzeQualifiedCall(context, expr);
         case UminusType: {
             ExprNode* right = expr->right;
             SemanticType* rightExpectedType = right->type == IntType && !right->insideParens ? expectedType : NULL;
@@ -734,12 +740,14 @@ ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar) 
     newStep->var = semanticVar;
     newStep->prev = context->typeStep;
 
-    context->typeStep = newStep;
+    SemanticContext* globalContext = calloc(1, sizeof(SemanticContext));
+    globalContext->semantic = context->semantic;
+    globalContext->typeStep = newStep;
 
-    ExprResult result = analyzeValueExpr(context, semanticVar->varDecl->init, NULL);
+    ExprResult result = analyzeValueExpr(globalContext, semanticVar->varDecl->init, NULL);
     
-    context->typeStep = newStep->prev;
     free(newStep);
+    free(globalContext);
 
     switch (result.state) {
         case ExprTyped:
@@ -1022,7 +1030,9 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
     }
 
     if (actualPositional < requiredPositional) {
-        fprintf(stderr, "%zu positional arguments expected by '%s', but %zu found. Try adding the missing arguments.\n", requiredPositional, target->name, actualPositional);
+        const char* name = target->name != NULL ? target->name : target->owner->className;
+
+        fprintf(stderr, "%zu positional arguments expected by '%s', but %zu found. Try adding the missing arguments.\n", requiredPositional, name, actualPositional);
 
         state = ExprFailed;
     }
@@ -1047,9 +1057,99 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
 }
 
 
+SemanticClass* findConstructorClass(SemanticContext* context, const char* name) {
+    SemanticProgram* semantic = context->semantic;
+
+    if (findLocal(context, name) != NULL) {
+        return NULL;
+    }
+
+    SemanticClass* semanticClass = mapGet(&semantic->classes, name);
+    if (semanticClass != NULL || topLevelNameTaken(semantic, name)) {
+        return semanticClass;
+    }
+
+    return mapGet(&semantic->baseClasses, name);
+}
+
+
+SemanticFunc* findConstructor(SemanticClass* semanticClass, const char* name) {
+    if (name == NULL) {
+        return semanticClass->unnamedConstructor;
+    }
+
+    return mapGet(&semanticClass->namedConstructors, name);
+}
+
+
+void printMissingConstructor(SemanticClass* semanticClass, const char* name) {
+    if (name == NULL) {
+        fprintf(stderr, "The class '%s' doesn't have an unnamed constructor. Try using one of the named constructors defined in '%s'.\n", semanticClass->className, semanticClass->className);
+    }
+    else {
+        fprintf(stderr, "The class '%s' doesn't have a constructor named '%s'. Try invoking a different constructor, or define a constructor named '%s'.\n", semanticClass->className, name, name);
+    }
+}
+
+
+ExprResult analyzeConstructorCall(SemanticContext* context, SemanticClass* semanticClass, const char* name, ArgNode* arguments) {
+    SemanticFunc* target = findConstructor(semanticClass, name);
+    if (target == NULL) {
+        printMissingConstructor(semanticClass, name);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (!target->signatureValid) {
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (semanticClass->classDecl != NULL && semanticClass->classDecl->classModifier == AbstractClassModifier) {
+        fputs("Abstract classes can't be instantiated. Try creating an instance of a concrete subtype.\n", stderr);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    ExprState state = bindCallArguments(context, target, arguments);
+    if (state != ExprTyped) {
+        return (ExprResult){state, NULL};
+    }
+
+    SemanticType* instanceType = getSemanticType(context->semantic, semanticClass->instanceType, semanticClass, NULL);
+
+    return (ExprResult){ExprTyped, instanceType};
+}
+
+
+ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
+    SemanticClass* semanticClass = findConstructorClass(context, expr->id);
+
+    if (semanticClass == NULL) {
+        fprintf(stderr, "The name '%s' isn't a class. Try correcting the name to match an existing class.\n", expr->id);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return analyzeConstructorCall(context, semanticClass, expr->constructName, expr->args);
+}
+
+
+ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr) {
+    ExprNode* left = expr->left;
+
+    if (left != NULL && left->type == IdType && !left->insideParens) {
+        SemanticClass* semanticClass = findConstructorClass(context, left->id);
+
+        if (semanticClass != NULL && findConstructor(semanticClass, expr->id) != NULL) {
+            return analyzeConstructorCall(context, semanticClass, expr->id, expr->args);
+        }
+    }
+
+    return (ExprResult){ExprDeferred, NULL};
+}
+
+
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
     if (findLocal(context, expr->id) != NULL) {
-        fputs("The expression doesn't evaluate to a function, so it can't be", stderr);
+        fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
         return (ExprResult){ExprFailed, NULL};
     }
 
@@ -1062,8 +1162,11 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
 
             return (ExprResult){ExprFailed, NULL};
         }
-        if (mapGet(&semantic->classes, expr->id) != NULL) {
-            return (ExprResult){ExprDeferred, NULL};
+        
+        SemanticClass* semanticClass = findConstructorClass(context, expr->id);
+        if (semanticClass != NULL) {
+            return analyzeConstructorCall(context, semanticClass, NULL, expr->args);
+
         }
 
         fprintf(stderr, "The function '%s' isn't defined. Try importing the library that defines '%s', correcting the name to the name of an existing function, or defining a function named '%s'.\n", expr->id, expr->id, expr->id);
@@ -1320,17 +1423,12 @@ int registerDefaultConstructors(SemanticProgram* semantic) {
 }
 
 
-int checkDefaultSuperConstructor(SemanticFunc* constructor) {
-    if (constructor->constructor->superConstructor != NULL) {
-        return 1;
-    }
-
+int checkDefaultSuperConstructor(SemanticFunc* constructor, SemanticFunc* target) {
     SemanticClass* parent = constructor->owner->parent;
     if (parent == NULL) {
         return 1;
     }
 
-    SemanticFunc* target = parent->unnamedConstructor;
     int hasRequiredParams = 0;
 
     if (target != NULL) {
@@ -1357,7 +1455,7 @@ int checkDefaultSuperConstructor(SemanticFunc* constructor) {
         fprintf(stderr, "The superclass '%s' doesn't have a zero argument constructor. Try declaring a zero argument constructor in '%s', or declaring a constructor in %s that explicitly invokes a constructor in '%s'.\n", parent->className, parent->className, constructor->owner->className, parent->className);
     }
     else if(target == NULL) {
-        fprintf(stderr, "The class '%s' doesn't have an unnamed constructor. Try defining an unnamed constructor in '%s', or invoking a different constructor.\n", parent->className, parent->className);
+        printMissingConstructor(parent, NULL);
     }
     else {
         fprintf(stderr, "The implicitly invoked unnamed constructor from '%s' has required parameters. Try adding an explicit super parameter with the required arguments.\n", parent->className);
@@ -1367,18 +1465,63 @@ int checkDefaultSuperConstructor(SemanticFunc* constructor) {
 }
 
 
-int checkDefaultSuperConstructors(SemanticProgram* semantic) {
+int checkSuperConstructor(SemanticProgram* semantic, SemanticFunc* constructor) {
+    SemanticClass* parent = constructor->owner->parent;
+    if (parent == NULL) {
+        return 1;
+    }
+
+    SuperConstructorNode* call = constructor->constructor->superConstructor;
+    const char* name = call != NULL ? call->constructorName : NULL;
+    SemanticFunc* target = findConstructor(parent, name);
+
+    if (target != NULL && !target->signatureValid) {
+        return 1;
+    }
+
+    if (call == NULL) {
+        return checkDefaultSuperConstructor(constructor, target);
+    }
+
+    if (target == NULL) {
+        printMissingConstructor(parent, name);
+        return 0;
+    }
+
+    if (!constructor->signatureValid) {
+        return 1;
+    }
+
+    SemanticContext* context = calloc(1, sizeof(SemanticContext));
+    context->semantic = semantic;
+    context->currentFunc = constructor;
+
+    LocalScope scope = {0};
+    enterScope(context, &scope);
+
+    int success = addParametersToScope(context, constructor);
+    if (success) {
+        success = bindCallArguments(context, target, call->arguments) != ExprFailed;
+    }
+
+    leaveScope(context);
+    free(context);
+    return success;
+}
+
+
+int checkSuperConstructors(SemanticProgram* semantic) {
     int success = 1;
 
     for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
         SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
 
-        if (semanticClass->unnamedConstructor != NULL && !checkDefaultSuperConstructor(semanticClass->unnamedConstructor)) {
+        if (semanticClass->unnamedConstructor != NULL && !checkSuperConstructor(semantic, semanticClass->unnamedConstructor)) {
             success = 0;
         }
 
         for (size_t j = 0; j < mapSize(&semanticClass->namedConstructors); j++) {
-            if (!checkDefaultSuperConstructor(mapValueAt(&semanticClass->namedConstructors, j))) {
+            if (!checkSuperConstructor(semantic, mapValueAt(&semanticClass->namedConstructors, j))) {
                 success = 0;
             }
         }
@@ -1386,6 +1529,9 @@ int checkDefaultSuperConstructors(SemanticProgram* semantic) {
 
     return success;
 }
+
+
+
 
 
 
@@ -1811,7 +1957,7 @@ int octavia_stage2(SemanticProgram* semantic) {
     success = checkMethodOverrides(semantic) && success;
     success = checkAbstractMethods(semantic) && success;
     success = registerDefaultConstructors(semantic) && success;
-    success = checkDefaultSuperConstructors(semantic) && success;
+    success = checkSuperConstructors(semantic) && success;
 
     SemanticContext* context = calloc(1, sizeof(SemanticContext));
     context->semantic = semantic;
