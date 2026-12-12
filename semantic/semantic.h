@@ -198,8 +198,11 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 
 //----(присваивание)----
 ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target);
+ExprResult checkAssignmentValue(SemanticContext* context, SemanticType* targetType, ExprResult value);
 
 ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr);
+ExprResult analyzeCompoundAssignment(SemanticContext* context, ExprNode* expr, ExprNodeType operation);
+ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeType operation);
 //----(присваивание)----
 // ----доп анализ expr----
 
