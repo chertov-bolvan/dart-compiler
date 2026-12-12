@@ -187,14 +187,21 @@ int analizeStmt(SemanticContext* context, StmtNode* stmt);
 // ----анализ stmt----
 
 
-// ----доп анализ expr (логические)----
+// ----доп анализ expr----
+//----(логические)----
 ExprResult boolResulFromOperands(SemanticContext* context, ExprState left, ExprState right);
 
 ExprState analyzeEqualityOperand(SemanticContext* context, ExprNode* operand);
 ExprResult analyzeComparisonOperands(SemanticContext* context, ExprNode* expr, char* op);
 ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char* op);
+//----(логические)----
 
-// ----доп анализ expr (логические)----
+//----(присваивание)----
+ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target);
+
+ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr);
+//----(присваивание)----
+// ----доп анализ expr----
 
 
 

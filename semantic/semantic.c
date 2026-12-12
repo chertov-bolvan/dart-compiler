@@ -12,6 +12,9 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr);
 
+ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar);
+ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target);
+
 void freeMapValues(Map* map);
 
 
@@ -644,7 +647,8 @@ ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticT
     return (ExprResult){ExprFailed, NULL};
 }
 
-// ----доп анализ expr (логические)----
+// ----доп анализ expr----
+//----(логические)----
 ExprResult boolResulFromOperands(SemanticContext* context, ExprState left, ExprState right) {
     if (left == ExprFailed || right == ExprFailed)
         return (ExprResult){ExprFailed, NULL};
@@ -703,8 +707,69 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 
     return boolResulFromOperands(context, left.state, right.state);
 }
+//----(логические)----
 
-// ----доп анализ expr (логические)----
+
+//----(присваивание)----
+ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target) {
+    if (target->type != IdType) {
+        if (isAssignable(target))
+            return (ExprResult){ExprDeferred, NULL};
+        
+        fputs("Missing selector such as '.identifier' or '[0]'.\n", stderr);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    char* name = target->id;
+    LocalDeclaration* local = findLocal(context, name);
+    SemanticVar* global = local == NULL ? mapGet(&context->semantic->globalVars, name) : NULL;
+
+    if (local == NULL && global == NULL) {
+        fprintf(stderr, "Undefined name '%s'.\n", name);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    VarDeclModifier modifier = local != NULL ? local->modifer : global->modifier;
+    
+    if (modifier != NoModifier) {
+        if (modifier == ConstModifier)
+            fprintf(stderr, "%s variables can't be assigned a value after initialization.\n",name);
+        else 
+            fprintf(stderr, "The final variable '%s' can only be set once.\n", name);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (local != NULL)
+        return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
+
+    return resolveGlobalVar(context, global);
+}
+
+ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr) {
+    ExprResult target = analyzeAssignableTarget(context, expr->left);
+
+    if (target.state != ExprTyped)
+        return target;
+
+    ExprResult value = analyzeValueExpr(context, expr->right, target.type);
+    
+    if (value.state != ExprTyped)
+        return value;
+
+    if (checkAssignable(context, value.type, target.type) == ExprFailed) {
+        fputs("A value of type '", stderr);
+        printSemanticType(value.type);
+        fputs("' can't be assigned to a variable of type '", stderr);
+        printSemanticType(target.type);
+        fputs("'.\n", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return value;
+}
+//----(присваивание)----
+// ----доп анализ expr----
 
 
 ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
@@ -728,6 +793,8 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case StringType:
             type = SemanticTypeString;
             break;
+        case EqType:
+            return analyzeAssignable(context, expr);
         case EqEqType:
         case NEqType: {
             ExprState left = analyzeEqualityOperand(context, expr->left);
