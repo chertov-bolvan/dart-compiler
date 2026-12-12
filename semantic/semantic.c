@@ -581,20 +581,11 @@ ExprResult analyzeValueExpr(SemanticContext* context, ExprNode* expr, SemanticTy
 }
 
 
-ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticType* expectedType, const char* operator) {
+ExprResult getArithmeticResult(SemanticContext* context, ExprNodeType operation, ExprResult leftResult, ExprResult rightResult, char* operator) {
     SemanticProgram* semantic = context->semantic;
     SemanticClass* numClass = mapGet(&semantic->baseClasses, "num");
 
-    ExprResult leftResult = analyzeValueExpr(context, expr->left, NULL);
-    SemanticType* rightExpectedType = NULL;
-
-    if (leftResult.state == ExprTyped && expectedType != NULL && expectedType->type == SemanticTypeDouble && isNumericType(leftResult.type, numClass) && leftResult.type->type != SemanticTypeDouble && expr->type != DivType && expr->type != IntDivType) {
-        rightExpectedType = expectedType;
-    } 
-
-    ExprResult rightResult = analyzeValueExpr(context, expr->right, rightExpectedType);
-
-    if (leftResult.state == ExprFailed || rightResult.state == ExprFailed) {
+   if (leftResult.state == ExprFailed || rightResult.state == ExprFailed) {
         return (ExprResult){ExprFailed, NULL};
     }
 
@@ -602,13 +593,13 @@ ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticT
         return (ExprResult){ExprDeferred, NULL};
     }
 
-    if (leftResult.type->type == SemanticTypeArray && expr->type == AddType) {
+    if (leftResult.type->type == SemanticTypeArray && operation == AddType) {
         return (ExprResult){ExprDeferred, NULL};
     }
 
     const char* requiredType = NULL;
-    if (leftResult.type->type == SemanticTypeString && (expr->type == AddType || expr->type == MulType)) {
-        SemanticTypeEnum expectedOperandType = expr->type == AddType ? SemanticTypeString : SemanticTypeInt;
+    if (leftResult.type->type == SemanticTypeString && (operation == AddType || operation == MulType)) {
+        SemanticTypeEnum expectedOperandType = operation == AddType ? SemanticTypeString : SemanticTypeInt;
 
         if (rightResult.type->type == expectedOperandType) {
             return leftResult;
@@ -618,11 +609,11 @@ ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticT
     }
     else if(isNumericType(leftResult.type, numClass)) {
         if (isNumericType(rightResult.type, numClass)) {
-            if (expr->type == IntDivType) {
+            if (operation == IntDivType) {
                 return (ExprResult){ExprTyped, getPrimitiveType(semantic, SemanticTypeInt)};
             }
 
-            if (expr->type == DivType || leftResult.type->type == SemanticTypeDouble || rightResult.type->type == SemanticTypeDouble) {
+            if (operation == DivType || leftResult.type->type == SemanticTypeDouble || rightResult.type->type == SemanticTypeDouble) {
                 return (ExprResult){ExprTyped, getPrimitiveType(semantic, SemanticTypeDouble)};
             }
 
@@ -648,6 +639,23 @@ ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticT
     }
 
     return (ExprResult){ExprFailed, NULL};
+}
+
+
+ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticType* expectedType, const char* operator) {
+    SemanticProgram* semantic = context->semantic;
+    SemanticClass* numClass = mapGet(&semantic->baseClasses, "num");
+
+    ExprResult leftResult = analyzeValueExpr(context, expr->left, NULL);
+    SemanticType* rightExpectedType = NULL;
+
+    if (leftResult.state == ExprTyped && expectedType != NULL && expectedType->type == SemanticTypeDouble && isNumericType(leftResult.type, numClass) && leftResult.type->type != SemanticTypeDouble && expr->type != DivType && expr->type != IntDivType) {
+        rightExpectedType = expectedType;
+    } 
+
+    ExprResult rightResult = analyzeValueExpr(context, expr->right, rightExpectedType);
+
+    return getArithmeticResult(context, expr->type, leftResult, rightResult, operator);
 }
 
 // ----доп анализ expr----
@@ -748,6 +756,21 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target) {
     return resolveVariableType(context, global);
 }
 
+
+ExprResult checkAssignmentValue(SemanticContext* context, SemanticType* targetType, ExprResult value) {
+    if (value.state != ExprTyped || checkAssignable(context, value.type, targetType) == ExprTyped)
+        return value;
+
+    fputs("A value of type '", stderr);
+    printSemanticType(value.type);
+    fputs("' can't be assigned to a variable of type '", stderr);
+    printSemanticType(targetType);
+    fputs("'.\n", stderr);
+
+    return (ExprResult){ExprFailed, NULL};
+}
+
+
 ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr) {
     ExprResult target = analyzeAssignableTarget(context, expr->left);
 
@@ -755,22 +778,37 @@ ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr) {
         return target;
 
     ExprResult value = analyzeValueExpr(context, expr->right, target.type);
-    
-    if (value.state != ExprTyped)
-        return value;
 
-    if (checkAssignable(context, value.type, target.type) == ExprFailed) {
-        fputs("A value of type '", stderr);
-        printSemanticType(value.type);
-        fputs("' can't be assigned to a variable of type '", stderr);
-        printSemanticType(target.type);
-        fputs("'.\n", stderr);
-
-        return (ExprResult){ExprFailed, NULL};
-    }
-
-    return value;
+    return checkAssignmentValue(context, target.type, value);
 }
+
+
+ExprResult analyzeCompoundAssignment(SemanticContext* context, ExprNode* expr, ExprNodeType operation) {
+    ExprResult target = analyzeAssignableTarget(context, expr->left);
+
+    if (target.state != ExprTyped)
+        return target;
+
+    ExprResult right = analyzeValueExpr(context, expr->right, NULL);
+    ExprResult value = getArithmeticResult(context, operation, target, right, getArithmeticOperator(operation));
+
+    return checkAssignmentValue(context, target.type, value);
+}
+
+
+ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeType operation) {
+    ExprResult target = analyzeAssignableTarget(context, operand);
+
+    if (target.state != ExprTyped)
+        return target;
+
+    ExprResult one = {ExprTyped, getPrimitiveType(context->semantic, SemanticTypeInt)};
+    ExprResult value = getArithmeticResult(context, operation, target, one, getArithmeticOperator(operation));
+
+    return checkAssignmentValue(context, target.type, value);
+}
+
+
 //----(присваивание)----
 // ----доп анализ expr----
 
@@ -798,6 +836,26 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
             break;
         case EqType:
             return analyzeAssignable(context, expr);
+        case AddAssignType:
+            return analyzeCompoundAssignment(context, expr, AddType);
+        case SubAssignType:
+            return analyzeCompoundAssignment(context, expr, MinusType);
+        case MulAssignType:
+            return analyzeCompoundAssignment(context, expr, MulType);   
+        case DivAssignType:
+            return analyzeCompoundAssignment(context, expr, DivType);     
+        case ModAssignType:
+            return analyzeCompoundAssignment(context, expr, ModType);     
+        case IntDivAssignType:
+            return analyzeCompoundAssignment(context, expr, IntDivType);  
+        case IncPostfixType:
+            return analyzeIncDec(context, expr->left, AddType);
+        case DecPostfixType:
+            return analyzeIncDec(context, expr->left, MinusType);
+        case IncPrefixType:
+            return analyzeIncDec(context, expr->right, AddType);
+        case DecPrefixType:
+            return analyzeIncDec(context, expr->right, MinusType);                    
         case EqEqType:
         case NEqType: {
             ExprState left = analyzeEqualityOperand(context, expr->left);
