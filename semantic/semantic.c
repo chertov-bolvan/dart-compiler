@@ -644,6 +644,68 @@ ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticT
     return (ExprResult){ExprFailed, NULL};
 }
 
+// ----доп анализ expr (логические)----
+ExprResult boolResulFromOperands(SemanticContext* context, ExprState left, ExprState right) {
+    if (left == ExprFailed || right == ExprFailed)
+        return (ExprResult){ExprFailed, NULL};
+
+    if (left == ExprDeferred || right == ExprDeferred)
+        return (ExprResult){ExprDeferred, NULL};
+
+    return (ExprResult){ExprTyped, getPrimitiveType(context->semantic, SemanticTypeBool)};
+}
+
+ExprState analyzeEqualityOperand(SemanticContext* context, ExprNode* operand) {
+    if (operand->type == NullType)
+        return ExprTyped;
+
+    return analyzeValueExpr(context, operand, NULL).state;
+}
+
+ExprResult analyzeComparisonOperands(SemanticContext* context, ExprNode* expr, char* op) {
+    ExprResult left = analyzeValueExpr(context, expr->left, NULL);
+    ExprResult right = analyzeValueExpr(context, expr->right, NULL);
+
+    if (left.state != ExprTyped || right.state != ExprTyped)
+        return boolResulFromOperands(context, left.state, right.state);
+
+    SemanticClass* numClass = mapGet(&context->semantic->baseClasses, "num");
+
+    if (!isNumericType(left.type, numClass)) {
+        fprintf(stderr, "The operator '%s' isn't defined for the type '", op);
+        printSemanticType(left.type);
+        fprintf(stderr, "'.\nTry defining the operator '%s'.\n", op);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (!isNumericType(right.type, numClass)) {
+        fputs("The argument type '", stderr);
+        printSemanticType(right.type);
+        fputs("' can't be assigned to the parameter type 'num'.\n", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return boolResulFromOperands(context, left.state, right.state);
+}
+
+ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char* op) {
+    SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
+    ExprResult left = analyzeValueExpr(context, expr->left, boolType);
+    ExprResult right = analyzeValueExpr(context, expr->right, boolType);
+
+    if ((left.state == ExprTyped && left.type->type != SemanticTypeBool) || (right.state == ExprTyped && right.type->type != SemanticTypeBool)) {
+        fprintf(stderr, "The operands of the operator '%s' must be assignable to 'bool'.\n", op);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return boolResulFromOperands(context, left.state, right.state);
+}
+
+// ----доп анализ expr (логические)----
+
 
 ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
     if (expr == NULL) {
@@ -666,6 +728,41 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case StringType:
             type = SemanticTypeString;
             break;
+        case EqEqType:
+        case NEqType: {
+            ExprState left = analyzeEqualityOperand(context, expr->left);
+            ExprState right = analyzeEqualityOperand(context, expr->right);
+            
+            return boolResulFromOperands(context, left, right);
+        }
+        case LessType:
+            return analyzeComparisonOperands(context, expr, "<");
+        case GreaterType:
+            return analyzeComparisonOperands(context, expr, ">");
+        case LEqType:
+            return analyzeComparisonOperands(context, expr, "<=");
+        case GEqType: 
+            return analyzeComparisonOperands(context, expr, ">=");
+        case NotType: {
+            SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
+            ExprResult operand = analyzeValueExpr(context, expr->right, boolType);
+
+            if (operand.state != ExprTyped)
+                return operand;
+
+            if (operand.type->type != SemanticTypeBool) {
+                fputs("A negation operand must have a static type of 'bool'.\nTry changing the operand to the '!' operator.\n", stderr);
+
+                return (ExprResult){ExprFailed, NULL};
+            }
+
+            return (ExprResult){ExprTyped, boolType};
+
+        }
+        case LogAndType:
+            return analyzeLogicalOperands(context, expr, "&&");
+        case LogOrType: 
+            return analyzeLogicalOperands(context, expr, "||");
         case IdType:
             return analyzeIdentifier(context, expr->id);
         case FuncType:
