@@ -15,6 +15,9 @@ ExprResult analyzeFieldAccess(SemanticContext* context, ExprNode* expr);
 SemanticVar* findInitializerField(SemanticContext* context, const char* name);
 int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field);
 
+ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar);
+ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target);
+
 void freeMapValues(Map* map);
 
 
@@ -647,6 +650,130 @@ ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticT
     return (ExprResult){ExprFailed, NULL};
 }
 
+// ----доп анализ expr----
+//----(логические)----
+ExprResult boolResulFromOperands(SemanticContext* context, ExprState left, ExprState right) {
+    if (left == ExprFailed || right == ExprFailed)
+        return (ExprResult){ExprFailed, NULL};
+
+    if (left == ExprDeferred || right == ExprDeferred)
+        return (ExprResult){ExprDeferred, NULL};
+
+    return (ExprResult){ExprTyped, getPrimitiveType(context->semantic, SemanticTypeBool)};
+}
+
+ExprState analyzeEqualityOperand(SemanticContext* context, ExprNode* operand) {
+    if (operand->type == NullType)
+        return ExprTyped;
+
+    return analyzeValueExpr(context, operand, NULL).state;
+}
+
+ExprResult analyzeComparisonOperands(SemanticContext* context, ExprNode* expr, char* op) {
+    ExprResult left = analyzeValueExpr(context, expr->left, NULL);
+    ExprResult right = analyzeValueExpr(context, expr->right, NULL);
+
+    if (left.state != ExprTyped || right.state != ExprTyped)
+        return boolResulFromOperands(context, left.state, right.state);
+
+    SemanticClass* numClass = mapGet(&context->semantic->baseClasses, "num");
+
+    if (!isNumericType(left.type, numClass)) {
+        fprintf(stderr, "The operator '%s' isn't defined for the type '", op);
+        printSemanticType(left.type);
+        fprintf(stderr, "'.\nTry defining the operator '%s'.\n", op);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (!isNumericType(right.type, numClass)) {
+        fputs("The argument type '", stderr);
+        printSemanticType(right.type);
+        fputs("' can't be assigned to the parameter type 'num'.\n", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return boolResulFromOperands(context, left.state, right.state);
+}
+
+ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char* op) {
+    SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
+    ExprResult left = analyzeValueExpr(context, expr->left, boolType);
+    ExprResult right = analyzeValueExpr(context, expr->right, boolType);
+
+    if ((left.state == ExprTyped && left.type->type != SemanticTypeBool) || (right.state == ExprTyped && right.type->type != SemanticTypeBool)) {
+        fprintf(stderr, "The operands of the operator '%s' must be assignable to 'bool'.\n", op);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return boolResulFromOperands(context, left.state, right.state);
+}
+//----(логические)----
+
+
+//----(присваивание)----
+ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target) {
+    if (target->type != IdType) {
+        if (isAssignable(target))
+            return (ExprResult){ExprDeferred, NULL};
+        
+        fputs("Missing selector such as '.identifier' or '[0]'.\n", stderr);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    char* name = target->id;
+    LocalDeclaration* local = findLocal(context, name);
+    SemanticVar* global = local == NULL ? mapGet(&context->semantic->globalVars, name) : NULL;
+
+    if (local == NULL && global == NULL) {
+        fprintf(stderr, "Undefined name '%s'.\n", name);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    VarDeclModifier modifier = local != NULL ? local->modifer : global->modifier;
+    
+    if (modifier != NoModifier) {
+        if (modifier == ConstModifier)
+            fprintf(stderr, "%s variables can't be assigned a value after initialization.\n",name);
+        else 
+            fprintf(stderr, "The final variable '%s' can only be set once.\n", name);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (local != NULL)
+        return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
+
+    return resolveGlobalVar(context, global);
+}
+
+ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr) {
+    ExprResult target = analyzeAssignableTarget(context, expr->left);
+
+    if (target.state != ExprTyped)
+        return target;
+
+    ExprResult value = analyzeValueExpr(context, expr->right, target.type);
+    
+    if (value.state != ExprTyped)
+        return value;
+
+    if (checkAssignable(context, value.type, target.type) == ExprFailed) {
+        fputs("A value of type '", stderr);
+        printSemanticType(value.type);
+        fputs("' can't be assigned to a variable of type '", stderr);
+        printSemanticType(target.type);
+        fputs("'.\n", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return value;
+}
+//----(присваивание)----
+// ----доп анализ expr----
+
 
 ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
     if (expr == NULL) {
@@ -669,6 +796,43 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case StringType:
             type = SemanticTypeString;
             break;
+        case EqType:
+            return analyzeAssignable(context, expr);
+        case EqEqType:
+        case NEqType: {
+            ExprState left = analyzeEqualityOperand(context, expr->left);
+            ExprState right = analyzeEqualityOperand(context, expr->right);
+            
+            return boolResulFromOperands(context, left, right);
+        }
+        case LessType:
+            return analyzeComparisonOperands(context, expr, "<");
+        case GreaterType:
+            return analyzeComparisonOperands(context, expr, ">");
+        case LEqType:
+            return analyzeComparisonOperands(context, expr, "<=");
+        case GEqType: 
+            return analyzeComparisonOperands(context, expr, ">=");
+        case NotType: {
+            SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
+            ExprResult operand = analyzeValueExpr(context, expr->right, boolType);
+
+            if (operand.state != ExprTyped)
+                return operand;
+
+            if (operand.type->type != SemanticTypeBool) {
+                fputs("A negation operand must have a static type of 'bool'.\nTry changing the operand to the '!' operator.\n", stderr);
+
+                return (ExprResult){ExprFailed, NULL};
+            }
+
+            return (ExprResult){ExprTyped, boolType};
+
+        }
+        case LogAndType:
+            return analyzeLogicalOperands(context, expr, "&&");
+        case LogOrType: 
+            return analyzeLogicalOperands(context, expr, "||");
         case IdType:
             return analyzeIdentifier(context, expr->id);
         case FuncType:
