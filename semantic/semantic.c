@@ -15,7 +15,7 @@ ExprResult analyzeFieldAccess(SemanticContext* context, ExprNode* expr);
 SemanticVar* findInitializerField(SemanticContext* context, const char* name);
 int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field);
 
-ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar);
+ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVar);
 ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target);
 
 void freeMapValues(Map* map);
@@ -745,7 +745,7 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target) {
     if (local != NULL)
         return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
 
-    return resolveGlobalVar(context, global);
+    return resolveVariableType(context, global);
 }
 
 ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr) {
