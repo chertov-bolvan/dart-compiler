@@ -11,6 +11,9 @@ ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr);
+ExprResult analyzeFieldAccess(SemanticContext* context, ExprNode* expr);
+SemanticVar* findInitializerField(SemanticContext* context, const char* name);
+int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field);
 
 ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar);
 ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target);
@@ -538,9 +541,9 @@ SemanticType* getPrimitiveType(SemanticProgram* semantic, SemanticTypeEnum type)
 }
 
 
-void globalCycle(TypeStep* step, SemanticVar* startVar) {
+void printVariableTypeCycle(TypeStep* step, SemanticVar* startVar) {
     if (step->var != startVar) {
-        globalCycle(step->prev, startVar);
+        printVariableTypeCycle(step->prev, startVar);
         fputs(", ", stderr); 
     }
 
@@ -896,6 +899,17 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
             return analyzeNewExpr(context, expr);
         case MethodType:
             return analyzeQualifiedCall(context, expr);
+        case AccessFieldType:
+            return analyzeFieldAccess(context, expr);
+        case ThisType: {
+            if (context->currentClass != NULL && context->currentFunc == NULL) {
+                fputs("Invalid reference to 'this' expression.\n", stderr);
+
+                return (ExprResult){ExprFailed, NULL};
+            }
+
+            return (ExprResult){ExprDeferred, NULL};
+        }
         case UminusType: {
             ExprNode* right = expr->right;
             SemanticType* rightExpectedType = right->type == IntType && !right->insideParens ? expectedType : NULL;
@@ -926,7 +940,20 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
 }
 
 
-ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar) {
+ExprResult analyzeVariableInitializer(SemanticProgram* semantic, SemanticVar* var, SemanticType* expectedType, TypeStep* steps) {
+    SemanticContext* init = calloc(1, sizeof(SemanticContext));
+    init->semantic = semantic;
+    init->currentClass = var->owner;
+    init->typeStep = steps;
+
+    ExprResult result = analyzeValueExpr(init, var->varDecl->init, expectedType);
+
+    free(init);
+    return result;
+}
+
+
+ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVar) {
     if (semanticVar->declType != NULL) {
         if (semanticVar->type == NULL) {
             return (ExprResult){ExprFailed, NULL};
@@ -946,7 +973,7 @@ ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar) 
             const char* varName = semanticVar->varDecl->id;
 
             fprintf(stderr, "The type of '%s' can't be inferred because it depends on itself through the cycle: ", varName);
-            globalCycle(context->typeStep, semanticVar);
+            printVariableTypeCycle(context->typeStep, semanticVar);
             fputs(". Try adding an explicit type to one or more of the variables in the cycle in order to break the cycle.\n", stderr);
 
             semanticVar->typeState = VarTypeFailed;
@@ -962,14 +989,9 @@ ExprResult resolveGlobalVar(SemanticContext* context, SemanticVar* semanticVar) 
     newStep->var = semanticVar;
     newStep->prev = context->typeStep;
 
-    SemanticContext* globalContext = calloc(1, sizeof(SemanticContext));
-    globalContext->semantic = context->semantic;
-    globalContext->typeStep = newStep;
-
-    ExprResult result = analyzeValueExpr(globalContext, semanticVar->varDecl->init, NULL);
+    ExprResult result = analyzeVariableInitializer(context->semantic, semanticVar, NULL, newStep);
     
     free(newStep);
-    free(globalContext);
 
     switch (result.state) {
         case ExprTyped:
@@ -993,15 +1015,32 @@ ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
     if (local != NULL)
         return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
 
+    SemanticVar* field = findInitializerField(context, id);
+    if (IsInitializerFieldInScope(context, field)) {
+        if (!field->isStatic) {
+            fprintf(stderr, "The instance member '%s' can't be accessed in an initializer. Try replacing the reference to the instance member with a different expression.\n", id);
+
+            return (ExprResult){ExprFailed, NULL};
+        }
+
+        return resolveVariableType(context, field);
+    }
+
     SemanticProgram* semantic = context->semantic;
     SemanticVar* semanticVar = mapGet(&semantic->globalVars, id);
 
     if (semanticVar != NULL) {
-        return resolveGlobalVar(context, semanticVar);
+        return resolveVariableType(context, semanticVar);
     }
 
     if (topLevelNameTaken(semantic, id) || mapGet(&semantic->baseClasses, id) != NULL) {
         return (ExprResult){ExprDeferred, NULL};
+    }
+
+    if (field != NULL) {
+        fprintf(stderr, "Static members from supertypes must be qualified by the name of the defining type. Try adding '%s.' before the name.\n", field->owner->className);
+
+        return (ExprResult){ExprFailed, NULL};
     }
 
     fprintf(stderr, "Undefined name '%s'. Try correcting the name to one that is defined, or defining the name.\n", id);
@@ -1282,7 +1321,7 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
 SemanticClass* findConstructorClass(SemanticContext* context, const char* name) {
     SemanticProgram* semantic = context->semantic;
 
-    if (findLocal(context, name) != NULL) {
+    if (findLocal(context, name) != NULL || IsInitializerFieldInScope(context, findInitializerField(context, name))) {
         return NULL;
     }
 
@@ -1357,6 +1396,10 @@ ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
 ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr) {
     ExprNode* left = expr->left;
 
+    if (left != NULL && left->type == ThisType) {
+        return analyzeExpr(context, left, NULL);
+    }
+
     if (left != NULL && left->type == IdType && !left->insideParens) {
         SemanticClass* semanticClass = findConstructorClass(context, left->id);
 
@@ -1370,7 +1413,14 @@ ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr) {
 
 
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
-    if (findLocal(context, expr->id) != NULL) {
+    SemanticVar* field = findInitializerField(context, expr->id);
+    if (field != NULL && !field->isStatic) {
+            fprintf(stderr, "The instance member '%s' can't be accessed in an initializer. Try replacing the reference to the instance member with a different expression.\n", expr->id);
+
+            return (ExprResult){ExprFailed, NULL};
+    } 
+
+    if (findLocal(context, expr->id) != NULL || IsInitializerFieldInScope(context, field)) {
         fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
         return (ExprResult){ExprFailed, NULL};
     }
@@ -1406,9 +1456,9 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
 }
 
 
-int checkGlobalInitializer(SemanticContext* context, SemanticVar* semanticVar) {
+int checkVariableInitializer(SemanticContext* context, SemanticVar* semanticVar) {
     if (semanticVar->declType == NULL) {
-        ExprResult result = resolveGlobalVar(context, semanticVar);
+        ExprResult result = resolveVariableType(context, semanticVar);
 
         return result.state != ExprFailed;
     }
@@ -1421,7 +1471,7 @@ int checkGlobalInitializer(SemanticContext* context, SemanticVar* semanticVar) {
         return 1;
     }
 
-    ExprResult value = analyzeValueExpr(context, semanticVar->varDecl->init, semanticVar->type);
+    ExprResult value = analyzeVariableInitializer(context->semantic, semanticVar, semanticVar->type, context->typeStep);
 
     if (value.state != ExprTyped) {
         return value.state != ExprFailed;
@@ -1753,6 +1803,82 @@ int checkSuperConstructors(SemanticProgram* semantic) {
 }
 
 
+int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field) {
+    return field != NULL && (!field->isStatic || field->owner == context->currentClass);
+}
+
+
+SemanticVar* findInitializerField(SemanticContext* context, const char* name) {
+    if (context->currentClass == NULL || context->currentFunc != NULL) {
+        return NULL;
+    }
+
+    for (SemanticClass* owner = context->currentClass; owner != NULL; owner = owner->parent) {
+        SemanticVar* field = mapGet(&owner->fields, name);
+
+        if (field != NULL) {
+            return field;
+        }
+    }
+
+    return NULL;
+}
+
+
+ExprResult analyzeFieldAccess(SemanticContext* context, ExprNode* expr) {
+    ExprNode* left = expr->left;
+
+    if (left != NULL && left->type == ThisType) {
+        return analyzeExpr(context, left, NULL);
+    }
+
+    if (left == NULL || left->type != IdType || left->insideParens) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    SemanticClass* owner = findConstructorClass(context, left->id);
+    if (owner == NULL) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    SemanticVar* field = mapGet(&owner->fields, expr->id);
+    if (field == NULL) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    if (!field->isStatic) {
+        fprintf(stderr, "Instance member '%s' can't be accessed using static access.\n", expr->id);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return resolveVariableType(context, field);
+}
+
+
+int checkFieldInitializers(SemanticContext* context) {
+    Map* classes = &context->semantic->classes;
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(classes, i);
+
+        for (size_t j = 0; j < mapSize(&semanticClass->fields); j++) {
+            SemanticVar* field = mapValueAt(&semanticClass->fields, j);
+
+            if (field->modifier == FinalModifier && field->varDecl->init == NULL) {
+                fprintf(stderr, "The final variable '%s' must be initialized.\n", field->varDecl->id);
+
+                success = 0;
+            }
+            else if (!checkVariableInitializer(context, field)) {
+                success = 0;
+            }
+        }
+    }
+
+    return success;
+}
 
 
 
@@ -2184,10 +2310,12 @@ int octavia_stage2(SemanticProgram* semantic) {
     SemanticContext* context = calloc(1, sizeof(SemanticContext));
     context->semantic = semantic;
 
+    success = checkFieldInitializers(context) && success;
+
     for (size_t i = 0; i < mapSize(&semantic->globalVars); i++) {
         SemanticVar* semanticVar = mapValueAt(&semantic->globalVars, i);
 
-        if (!checkGlobalInitializer(context, semanticVar)) {
+        if (!checkVariableInitializer(context, semanticVar)) {
             success = 0;
         }
     }
