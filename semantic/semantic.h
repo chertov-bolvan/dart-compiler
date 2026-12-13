@@ -35,7 +35,7 @@ typedef enum ExprState {
 
 
 typedef enum ClassMemberAccess {
-    MemberRead, MemberWrite, MemberCall
+    MemberRead, MemberWrite, MemberCall, MemberUpdate
 } ClassMemberAccess;
 
 

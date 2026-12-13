@@ -15,6 +15,7 @@ int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field);
 ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMemberAccess access);
 int isPrivateMemberName(const char* name);
 int checkMemberAccess(SemanticClass* caller, SemanticClass* owner, const char* name);
+ExprResult analyzeUpdateTarget(SemanticContext* context, ExprNode* target);
 
 ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVar);
 ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target);
@@ -795,7 +796,7 @@ ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr) {
 
 
 ExprResult analyzeCompoundAssignment(SemanticContext* context, ExprNode* expr, ExprNodeType operation) {
-    ExprResult target = analyzeAssignableTarget(context, expr->left);
+    ExprResult target = analyzeUpdateTarget(context, expr->left);
 
     if (target.state != ExprTyped)
         return target;
@@ -808,7 +809,7 @@ ExprResult analyzeCompoundAssignment(SemanticContext* context, ExprNode* expr, E
 
 
 ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeType operation) {
-    ExprResult target = analyzeAssignableTarget(context, operand);
+    ExprResult target = analyzeUpdateTarget(context, operand);
 
     if (target.state != ExprTyped)
         return target;
@@ -1940,15 +1941,22 @@ MemberReceiver resolveMemberReceiver(SemanticContext* context, ExprNode* expr) {
 
 
 ResolvedMember findDeclMember(SemanticClass* owner, const char* name, ClassMemberAccess access) {
+    SemanticVar* field = mapGet(&owner->fields, name);
+
     if (access == MemberWrite) {
         SemanticFunc* setter = mapGet(&owner->setters, name);
 
         if (setter != NULL) {
             return (ResolvedMember){owner, NULL, setter};
         }
+
+        if (field != NULL && field->modifier == NoModifier) {
+            return (ResolvedMember){owner, field, NULL};
+        }
+
+        return (ResolvedMember){0};
     }
 
-    SemanticVar* field = mapGet(&owner->fields, name);
     if (field != NULL) {
         return (ResolvedMember){owner, field, NULL};
     }
@@ -2004,7 +2012,18 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
         return analyzeConstructorCall(context, left.owner, expr->id, expr->args);
     }
 
-    ResolvedMember member = findQualifiedMember(left, expr->id, access);
+    ClassMemberAccess memberAccess = access == MemberUpdate ? MemberWrite : access;
+    ResolvedMember member = findQualifiedMember(left, expr->id, memberAccess);
+    ResolvedMember readMember = {0};
+
+    if (access == MemberUpdate || (access == MemberWrite && member.owner == NULL)) {
+        readMember = findQualifiedMember(left, expr->id, MemberRead);
+
+        if (member.owner == NULL) {
+            member = readMember;
+        }
+    }
+
     if (member.owner != NULL && !checkMemberAccess(context->currentClass, member.owner, expr->id)) {
         return (ExprResult){ExprFailed, NULL};
     }
@@ -2038,8 +2057,36 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
         return (ExprResult){ExprFailed, NULL};
     }
 
-    if (access == MemberWrite) {
-        return (ExprResult){ExprDeferred, NULL};
+    if (access == MemberWrite || access == MemberUpdate) {
+        if (access == MemberUpdate && (member.field == NULL || member.field != readMember.field)) {
+            fprintf(stderr, "The property '%s' can't be uset with compound assignment or inc/dec.\n", expr->id);
+
+            return (ExprResult){ExprFailed, NULL};
+        }
+
+        if (member.field != NULL) {
+            if (member.field->modifier != NoModifier) {
+                fprintf(stderr, "'%s' can't be used as a setter because it's final. Try finding a different setter, or making '%s' non-final.\n", expr->id, expr->id);
+
+                return (ExprResult){ExprFailed, NULL};
+            }
+
+            return resolveVariableType(context, member.field);
+        }
+
+        SemanticFunc* setter = member.function;
+
+        if (setter->type != SemanticSetter) {
+            fprintf(stderr, "There isn't a setter named '%s' in class '%s'. Try correcting the name to reference an existing setter, or declare the setter.\n", expr->id, left.owner->className);
+
+            return (ExprResult){ExprFailed, NULL};
+        }
+        if (!setter->signatureValid) {
+            return (ExprResult){ExprFailed, NULL};
+        }
+
+        SemanticParam* param = mapValueAt(&setter->parameters, 0);
+        return (ExprResult){ExprTyped, param->type};
     }
 
     if (access == MemberRead && member.field != NULL) {
@@ -2072,6 +2119,15 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
     }
 
     return (ExprResult){ExprFailed, NULL};
+}
+
+
+ExprResult analyzeUpdateTarget(SemanticContext* context, ExprNode* target) {
+    if (target->type == AccessFieldType) {
+        return analyzeMemberAccess(context, target, MemberUpdate);
+    }
+
+    return analyzeAssignableTarget(context, target);
 }
 
 
