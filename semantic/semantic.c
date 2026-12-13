@@ -10,11 +10,11 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr);
-ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr);
-ExprResult analyzeFieldAccess(SemanticContext* context, ExprNode* expr);
 SemanticVar* findInitializerField(SemanticContext* context, const char* name);
 int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field);
 ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMemberAccess access);
+int isPrivateMemberName(const char* name);
+int checkMemberAccess(SemanticClass* caller, SemanticClass* owner, const char* name);
 
 ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVar);
 ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target);
@@ -1408,25 +1408,6 @@ ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
 }
 
 
-ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr) {
-    ExprNode* left = expr->left;
-
-    if (left != NULL && left->type == ThisType) {
-        return analyzeExpr(context, left, NULL);
-    }
-
-    if (left != NULL && left->type == IdType && !left->insideParens) {
-        SemanticClass* semanticClass = findConstructorClass(context, left->id);
-
-        if (semanticClass != NULL && findConstructor(semanticClass, expr->id) != NULL) {
-            return analyzeConstructorCall(context, semanticClass, expr->id, expr->args);
-        }
-    }
-
-    return (ExprResult){ExprDeferred, NULL};
-}
-
-
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
     SemanticVar* field = findInitializerField(context, expr->id);
     if (field != NULL && !field->isStatic) {
@@ -1845,37 +1826,6 @@ SemanticVar* findInitializerField(SemanticContext* context, const char* name) {
 }
 
 
-ExprResult analyzeFieldAccess(SemanticContext* context, ExprNode* expr) {
-    ExprNode* left = expr->left;
-
-    if (left != NULL && left->type == ThisType) {
-        return analyzeExpr(context, left, NULL);
-    }
-
-    if (left == NULL || left->type != IdType || left->insideParens) {
-        return (ExprResult){ExprDeferred, NULL};
-    }
-
-    SemanticClass* owner = findConstructorClass(context, left->id);
-    if (owner == NULL) {
-        return (ExprResult){ExprDeferred, NULL};
-    }
-
-    SemanticVar* field = mapGet(&owner->fields, expr->id);
-    if (field == NULL) {
-        return (ExprResult){ExprDeferred, NULL};
-    }
-
-    if (!field->isStatic) {
-        fprintf(stderr, "Instance member '%s' can't be accessed using static access.\n", expr->id);
-
-        return (ExprResult){ExprFailed, NULL};
-    }
-
-    return resolveVariableType(context, field);
-}
-
-
 int checkFieldInitializers(SemanticContext* context) {
     Map* classes = &context->semantic->classes;
     int success = 1;
@@ -2063,7 +2013,7 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
         fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
     }
     else {
-        fputs("", stderr); //не забыть сделать ошибку
+        fputs("dodelat'", stderr); //не забыть сделать ошибку
     }
 
     return (ExprResult){ExprFailed, NULL};
