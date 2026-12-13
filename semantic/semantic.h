@@ -34,6 +34,25 @@ typedef enum ExprState {
 } ExprState;
 
 
+typedef enum ClassMemberAccess {
+    MemberRead, MemberWrite, MemberCall
+} ClassMemberAccess;
+
+
+typedef struct MemberReceiver {
+    ExprState state;
+    struct SemanticClass* owner;
+    int isStatic;
+} MemberReceiver;
+
+
+typedef struct ResolvedMember {
+    struct SemanticClass* owner;
+    struct SemanticVar* field;
+    struct SemanticFunc* function;
+} ResolvedMember;
+
+
 typedef struct ExprResult {
     ExprState state;
     struct SemanticType* type;

@@ -10,10 +10,11 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr);
-ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr);
-ExprResult analyzeFieldAccess(SemanticContext* context, ExprNode* expr);
 SemanticVar* findInitializerField(SemanticContext* context, const char* name);
 int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field);
+ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMemberAccess access);
+int isPrivateMemberName(const char* name);
+int checkMemberAccess(SemanticClass* caller, SemanticClass* owner, const char* name);
 
 ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVar);
 ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target);
@@ -164,6 +165,12 @@ int registerMethod(SemanticClass* semanticClass, const ClassMemberNode* member) 
     }
 
     FuncDeclNode* funcDecl = member->funcDeclNode;
+
+    if (isPrivateMemberName(funcDecl->id) && funcDecl->body == NULL) {
+        fprintf(stderr, "The private member '%s' must have body.\n", funcDecl->id);
+
+        return 0;
+    }
 
     if (!checkClassMemberName(semanticClass, funcDecl->id, member->type, member->isStatic, NoModifier)) {
         return 0;
@@ -723,6 +730,10 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 
 //----(присваивание)----
 ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target) {
+    if (target->type == AccessFieldType) {
+        return analyzeMemberAccess(context, target, MemberWrite);
+    }
+
     if (target->type != IdType) {
         if (isAssignable(target))
             return (ExprResult){ExprDeferred, NULL};
@@ -953,9 +964,9 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case NewClassType:
             return analyzeNewExpr(context, expr);
         case MethodType:
-            return analyzeQualifiedCall(context, expr);
+            return analyzeMemberAccess(context, expr, MemberCall);
         case AccessFieldType:
-            return analyzeFieldAccess(context, expr);
+            return analyzeMemberAccess(context, expr, MemberRead);
         case ThisType: {
             if (context->currentClass != NULL && context->currentFunc == NULL) {
                 fputs("Invalid reference to 'this' expression.\n", stderr);
@@ -1128,6 +1139,10 @@ ExprState checkAssignable(SemanticContext* context, SemanticType* value, Semanti
 
 
 SemanticFunc* findExtendsMethod(SemanticClass* parent, const char* name) {
+    if (isPrivateMemberName(name)) {
+        return NULL;
+    }
+
     while (parent != NULL) {
         SemanticFunc* method = mapGet(&parent->methods, name);
 
@@ -1415,7 +1430,7 @@ ExprResult analyzeConstructorCall(SemanticContext* context, SemanticClass* seman
         return (ExprResult){ExprFailed, NULL};
     }
 
-    if (!target->signatureValid) {
+    if (!checkMemberAccess(context->currentClass, target->owner, name) || !target->signatureValid) {
         return (ExprResult){ExprFailed, NULL};
     }
 
@@ -1445,25 +1460,6 @@ ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
     }
 
     return analyzeConstructorCall(context, semanticClass, expr->constructName, expr->args);
-}
-
-
-ExprResult analyzeQualifiedCall(SemanticContext* context, ExprNode* expr) {
-    ExprNode* left = expr->left;
-
-    if (left != NULL && left->type == ThisType) {
-        return analyzeExpr(context, left, NULL);
-    }
-
-    if (left != NULL && left->type == IdType && !left->insideParens) {
-        SemanticClass* semanticClass = findConstructorClass(context, left->id);
-
-        if (semanticClass != NULL && findConstructor(semanticClass, expr->id) != NULL) {
-            return analyzeConstructorCall(context, semanticClass, expr->id, expr->args);
-        }
-    }
-
-    return (ExprResult){ExprDeferred, NULL};
 }
 
 
@@ -1656,7 +1652,7 @@ int checkSelectedClassMethods(SemanticClass* semanticClass) {
         for (size_t i = 0; i < mapSize(&current->methods); i++) {
             SemanticFunc* method = mapValueAt(&current->methods, i);
 
-            if (method->isStatic) {
+            if (method->isStatic || isPrivateMemberName(method->name)) {
                 continue;
             }
 
@@ -1802,6 +1798,10 @@ int checkSuperConstructor(SemanticProgram* semantic, SemanticFunc* constructor) 
     const char* name = call != NULL ? call->constructorName : NULL;
     SemanticFunc* target = findConstructor(parent, name);
 
+    if (target != NULL && !checkMemberAccess(constructor->owner, target->owner, name)) {
+        return 0;
+    }
+
     if (target != NULL && !target->signatureValid) {
         return 1;
     }
@@ -1821,6 +1821,7 @@ int checkSuperConstructor(SemanticProgram* semantic, SemanticFunc* constructor) 
 
     SemanticContext* context = calloc(1, sizeof(SemanticContext));
     context->semantic = semantic;
+    context->currentClass = constructor->owner;
     context->currentFunc = constructor;
 
     LocalScope scope = {0};
@@ -1871,43 +1872,12 @@ SemanticVar* findInitializerField(SemanticContext* context, const char* name) {
     for (SemanticClass* owner = context->currentClass; owner != NULL; owner = owner->parent) {
         SemanticVar* field = mapGet(&owner->fields, name);
 
-        if (field != NULL) {
+        if (field != NULL && (owner == context->currentClass || !isPrivateMemberName(name))) {
             return field;
         }
     }
 
     return NULL;
-}
-
-
-ExprResult analyzeFieldAccess(SemanticContext* context, ExprNode* expr) {
-    ExprNode* left = expr->left;
-
-    if (left != NULL && left->type == ThisType) {
-        return analyzeExpr(context, left, NULL);
-    }
-
-    if (left == NULL || left->type != IdType || left->insideParens) {
-        return (ExprResult){ExprDeferred, NULL};
-    }
-
-    SemanticClass* owner = findConstructorClass(context, left->id);
-    if (owner == NULL) {
-        return (ExprResult){ExprDeferred, NULL};
-    }
-
-    SemanticVar* field = mapGet(&owner->fields, expr->id);
-    if (field == NULL) {
-        return (ExprResult){ExprDeferred, NULL};
-    }
-
-    if (!field->isStatic) {
-        fprintf(stderr, "Instance member '%s' can't be accessed using static access.\n", expr->id);
-
-        return (ExprResult){ExprFailed, NULL};
-    }
-
-    return resolveVariableType(context, field);
 }
 
 
@@ -1934,6 +1904,176 @@ int checkFieldInitializers(SemanticContext* context) {
 
     return success;
 }
+
+
+int isPrivateMemberName(const char* name) {
+    return name != NULL && name[0] == '_';
+}
+
+
+int checkMemberAccess(SemanticClass* caller, SemanticClass* owner, const char* name) {
+    if (!isPrivateMemberName(name) || caller == owner) {
+        return 1;
+    }
+
+    fprintf(stderr, "The private class member '%s' can only be accessed within the class.\n", name);
+
+    return 0;
+}
+
+
+MemberReceiver resolveMemberReceiver(SemanticContext* context, ExprNode* expr) {
+    if (expr != NULL && expr->type == IdType && !expr->insideParens) {
+        SemanticClass* owner = findConstructorClass(context, expr->id);
+        
+        if (owner != NULL) {
+            return (MemberReceiver){ExprTyped, owner, 1};
+        }
+    }
+
+    ExprResult value = analyzeValueExpr(context, expr, NULL);
+
+    SemanticClass* owner = value.state == ExprTyped ? value.type->semanticClass : NULL;
+
+    return (MemberReceiver){value.state, owner, 0};
+}
+
+
+ResolvedMember findDeclMember(SemanticClass* owner, const char* name, ClassMemberAccess access) {
+    if (access == MemberWrite) {
+        SemanticFunc* setter = mapGet(&owner->setters, name);
+
+        if (setter != NULL) {
+            return (ResolvedMember){owner, NULL, setter};
+        }
+    }
+
+    SemanticVar* field = mapGet(&owner->fields, name);
+    if (field != NULL) {
+        return (ResolvedMember){owner, field, NULL};
+    }
+
+    SemanticFunc* func = mapGet(&owner->getters, name);
+    if (func == NULL) {
+        func = mapGet(&owner->methods, name);
+    }
+
+    ResolvedMember resolvedMember = {0};
+    resolvedMember.owner = func != NULL ? owner : NULL;
+    resolvedMember.function = func;
+
+    return resolvedMember;
+}
+
+
+int isStaticMember(ResolvedMember member) {
+    return member.field != NULL ? member.field->isStatic : member.function->isStatic;
+}
+
+
+ResolvedMember findQualifiedMember(MemberReceiver receiver, const char* name, ClassMemberAccess access) {
+    ResolvedMember resolvedMember = findDeclMember(receiver.owner, name, access);
+
+    if (receiver.isStatic || isPrivateMemberName(name) || (resolvedMember.owner != NULL && !isStaticMember(resolvedMember))) {
+        return resolvedMember;
+    }
+
+    for (SemanticClass* owner = receiver.owner->parent; owner != NULL; owner = owner->parent) {
+        ResolvedMember parentMember = findDeclMember(owner, name, access);
+
+        if (parentMember.owner != NULL && !isStaticMember(parentMember)) {
+            return parentMember;
+        }
+    }
+
+    return resolvedMember;
+}
+
+
+ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMemberAccess access) {
+    MemberReceiver left = resolveMemberReceiver(context, expr->left);
+
+    if (left.state != ExprTyped) {
+        return (ExprResult){left.state, NULL};
+    }
+    if (left.owner == NULL) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    if (access == MemberCall && left.isStatic && findConstructor(left.owner, expr->id) != NULL) {
+        return analyzeConstructorCall(context, left.owner, expr->id, expr->args);
+    }
+
+    ResolvedMember member = findQualifiedMember(left, expr->id, access);
+    if (member.owner != NULL && !checkMemberAccess(context->currentClass, member.owner, expr->id)) {
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    const char* type;
+    if (access == MemberRead) {
+        type = "getter";
+    }
+    else if (access == MemberCall) {
+        type = "method";
+    }
+    else {
+        type = "setter";
+    }
+
+    if (member.owner == NULL) {
+        fprintf(stderr, "The %s '%s' isn't defined for the type '%s'.\n", type, expr->id, left.owner->className);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (left.isStatic && !isStaticMember(member)) {
+        fprintf(stderr, "Instance member '%s' can't be accessed using static access.\n", expr->id);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (!left.isStatic && isStaticMember(member)) {
+        fprintf(stderr, "The static %s '%s' can't be accessed through an instance. Try using the class '%s' to access the %s.\n", type, expr->id, member.owner->className, type);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (access == MemberWrite) {
+        return (ExprResult){ExprDeferred, NULL};
+    }
+
+    if (access == MemberRead && member.field != NULL) {
+        return resolveVariableType(context, member.field);
+    }
+
+    SemanticFunc* func = member.function;
+
+    if (access == MemberRead && func->type == SemanticGetter) {
+        ExprState state = func->signatureValid ? ExprTyped : ExprFailed;
+        return (ExprResult){state, func->returnType};
+    }
+
+    if (access == MemberCall && func != NULL && func->type == SemanticMethod) {
+        if (!func->signatureValid) {
+            return (ExprResult){ExprFailed, NULL};
+        }
+
+        ExprState state = bindCallArguments(context, func, expr->args);
+        SemanticType* type = state == ExprTyped ? func->returnType : NULL;
+
+        return (ExprResult){state, type};
+    }
+
+    if (access == MemberCall) {
+        fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
+    }
+    else {
+        fputs("dodelat'", stderr); //не забыть сделать ошибку
+    }
+
+    return (ExprResult){ExprFailed, NULL};
+}
+
 
 
 
