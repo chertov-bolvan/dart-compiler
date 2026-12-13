@@ -181,6 +181,7 @@ int analizeReturn(SemanticContext* context, ExprNode* expr);
 int analyzeCondition(SemanticContext* context, ExprNode* expr);
 int analyzeSubstatement(SemanticContext* context, StmtNode* stmt);
 int analyzeLoopBody(SemanticContext* context, StmtNode* body);
+int analyzeForIn(SemanticContext* context, StmtNode* stmt);
 
 int analizeStmt(SemanticContext* context, StmtNode* stmt);
 
@@ -204,6 +205,15 @@ ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeCompoundAssignment(SemanticContext* context, ExprNode* expr, ExprNodeType operation);
 ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeType operation);
 //----(присваивание)----
+
+//----(списки)----
+SemanticType* getListType(SemanticContext* context, SemanticType* elementType);
+SemanticType* getListElementType(SemanticType* type);
+
+ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, SemanticType* expectedType);
+ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr);
+//----(списки)----
+
 // ----доп анализ expr----
 
 

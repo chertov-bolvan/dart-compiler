@@ -810,6 +810,57 @@ ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeTy
 
 
 //----(присваивание)----
+
+
+//----(списки)----
+SemanticType* getListType(SemanticContext* context, SemanticType* elementType) {
+    SemanticClass* listClass = mapGet(&context->semantic->baseClasses, "List");
+
+    return getSemanticType(context->semantic, SemanticTypeArray, listClass, elementType);
+}
+
+SemanticType* getListElementType(SemanticType* type) {
+    if (type != NULL && type->type == SemanticTypeArray)
+        return type->arrayElementType;
+    return NULL;
+}
+
+
+ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
+    SemanticType* elementType = getListElementType(expectedType);
+
+    if (expr->typeNode != NULL) {
+        elementType = resolveType(context->semantic, expr->typeNode, 1);
+
+        if (elementType == NULL)
+            return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (elementType == NULL) {
+        //fputs()
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    for (ExprNode* item = expr->left; item != NULL; item = item->next) {
+        ExprResult value = analyzeValueExpr(context, item, elementType);
+
+        if (value.state != ExprTyped)
+            return value;
+
+        if (checkAssignable(context, value.type, elementType) != ExprTyped) {
+            //fputs();
+
+            return (ExprResult){ExprFailed, NULL};
+        }
+    }
+
+    return (ExprResult){ExprTyped, getListType(context, elementType)};
+}
+
+ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr) {
+
+}
+//----(списки)----
 // ----доп анализ expr----
 
 
@@ -834,6 +885,10 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case StringType:
             type = SemanticTypeString;
             break;
+        case ListLiteralType:
+            return analyzeListLiteral(context, expr, expectedType);
+        case AccessArrElementType:
+            return analyzeListIndex(context, expr);
         case EqType:
             return analyzeAssignable(context, expr);
         case AddAssignType:
