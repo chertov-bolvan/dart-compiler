@@ -2571,7 +2571,7 @@ int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
         target.type = IdType;
         target.id = var->id;
 
-        ExprResult result = analyzeAssignableTarget(context, &target);
+        ExprResult result = analyzeAssignableTarget(context, &target, MemberWrite);
 
         if (result.state != ExprTyped)
             return 0;
