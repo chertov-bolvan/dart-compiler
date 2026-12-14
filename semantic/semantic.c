@@ -735,6 +735,9 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target) {
         return analyzeMemberAccess(context, target, MemberWrite);
     }
 
+    if (target->type == AccessArrElementType)
+        return analyzeListIndex(context, target);
+
     if (target->type != IdType) {
         if (isAssignable(target))
             return (ExprResult){ExprDeferred, NULL};
@@ -849,7 +852,8 @@ ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, Semantic
     }
 
     if (elementType == NULL) {
-        //fputs()
+        fputs("Expected a type name.", stderr);
+
         return (ExprResult){ExprFailed, NULL};
     }
 
@@ -860,7 +864,11 @@ ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, Semantic
             return value;
 
         if (checkAssignable(context, value.type, elementType) != ExprTyped) {
-            //fputs();
+            fputs("The element type '", stderr);
+            printSemanticType(value.type);
+            fputs("' can't be assigned to the list type '", stderr);
+            printSemanticType(elementType);
+            fputs("'.\n", stderr);
 
             return (ExprResult){ExprFailed, NULL};
         }
@@ -870,7 +878,36 @@ ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, Semantic
 }
 
 ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr) {
+    ExprResult list = analyzeValueExpr(context, expr->left, NULL);
 
+    if (list.state != ExprTyped)
+        return list;
+
+    SemanticType* elementType = getListElementType(list.type);
+
+    if (elementType == NULL) {
+        fputs("The operator '[]' isn't defined for the type '", stderr);
+        printSemanticType(list.type);
+        fputs("'.", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    SemanticType* intType = getPrimitiveType(context->semantic, SemanticTypeInt);
+    ExprResult index = analyzeValueExpr(context, expr->right, intType);
+
+    if (index.state != ExprTyped)
+        return index;
+
+    if (index.type->type != SemanticTypeInt) {
+        fputs("The argument type '", stderr);
+        printSemanticType(index.type);
+        fputs("' can't be assigned to the parameter type 'int'.\n", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    return (ExprResult){ExprTyped, elementType};
 }
 //----(списки)----
 // ----доп анализ expr----
@@ -2377,30 +2414,78 @@ int analyzeLoopBody(SemanticContext* context, StmtNode* body) {
 }
 
 
-int analizeStmt(SemanticContext* context, StmtNode* stmt) {
-    switch (stmt->type) {
-    case BlockType: {
-        LocalScope scope = {0};
-        enterScope(context, &scope);
+int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
+    ForInVarNode* var = stmt->forInVar;
+    int existing = var->varType == ExistingVarType;
+    SemanticType* targetType = NULL;
 
-        int success = 1;
-        for (StmtNode* child = stmt->body; child != NULL; child = child->next) {
-            if (!analizeStmt(context, child))
-                success = 0;
-        }
+    if (existing) {
+        ExprNode target = {0};
+        target.type = IdType;
+        target.id = var->id;
 
-        leaveScope(context);
-        return success;
+        ExprResult result = analyzeAssignableTarget(context, &target);
+
+        if (result.state != ExprTyped)
+            return 0;
+
+        targetType = result.type;
+    }
+    else if (var->type != NULL) {
+        targetType = resolveType(context->semantic, var->type, 0);
+
+        if (targetType == NULL)
+            return 0;
     }
 
+    SemanticType* expectedList = targetType != NULL ? getListType(context, targetType) : NULL;
+    ExprResult source = analyzeValueExpr(context, stmt->exprNode, expectedList);
+
+    if (source.state != ExprTyped)
+        return 0;
+
+    SemanticType* elementType = getListElementType(source.type);
+
+    if (elementType == NULL) {
+        fputs("The type '", stderr);
+        printSemanticType(source.type);
+        fputs("' used in the 'for' loop must implement 'Iterable'.\n", stderr);
+        
+        return 0;
+    }
+
+    if (targetType != NULL && checkAssignable(context, elementType, targetType) != ExprTyped) {
+        fputs("The element type '", stderr);
+        printSemanticType(elementType);
+        fputs("' can't be assigned to the list type '", stderr);
+        printSemanticType(targetType);
+        fputs("'.\n", stderr);
+
+        return 0;
+    }
+
+    if (existing)
+        return analyzeLoopBody(context, stmt->body);
+
+    LocalScope scope = {0};
+    enterScope(context, &scope);
+
+    SemanticType* variableType = targetType != NULL ? targetType : elementType;
+    int success = declareLocal(context, var->id, variableType, var->modifier) && analyzeLoopBody(context, stmt->body);
+
+    leaveScope(context);
+
+    return success;
+}
+
+
+int analizeStmt(SemanticContext* context, StmtNode* stmt) {
+    switch (stmt->type) {
     case VarDeclType: 
         return analizeLocalVarDecl(context, stmt->varDeclNode);
 
     case ExprType: 
         return analyzeExpr(context, stmt->exprNode, NULL).state == ExprTyped;
-
-    case ReturnType: 
-        return analizeReturn(context, stmt->exprNode);
 
     case EmptyType:
         return 1;
@@ -2430,6 +2515,9 @@ int analizeStmt(SemanticContext* context, StmtNode* stmt) {
         return success;
     }
 
+    case ForInType:
+        return analyzeForIn(context, stmt);
+
     case WhileType: {
         int conditionOk = analyzeCondition(context, stmt->exprNode);
         int bodyOk = analyzeLoopBody(context, stmt->body);
@@ -2453,6 +2541,24 @@ int analizeStmt(SemanticContext* context, StmtNode* stmt) {
             isFalse = analyzeSubstatement(context, stmt->falseBranch);
 
         return conditionOk && isFalse && isTrue;
+    }
+
+    
+    case ReturnType: 
+        return analizeReturn(context, stmt->exprNode);
+
+    case BlockType: {
+        LocalScope scope = {0};
+        enterScope(context, &scope);
+
+        int success = 1;
+        for (StmtNode* child = stmt->body; child != NULL; child = child->next) {
+            if (!analizeStmt(context, child))
+                success = 0;
+        }
+
+        leaveScope(context);
+        return success;
     }
 
     case BreakType:
