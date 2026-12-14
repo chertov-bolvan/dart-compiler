@@ -39,10 +39,15 @@ typedef enum ClassMemberAccess {
 } ClassMemberAccess;
 
 
+typedef enum MemberReceiverType {
+    ReceiverInstance, ReceiverClass, ReceiverLocal, ReceiverSuper
+} MemberReceiverType;
+
+
 typedef struct MemberReceiver {
     ExprState state;
     struct SemanticClass* owner;
-    int isStatic;
+    MemberReceiverType type;
 } MemberReceiver;
 
 
@@ -51,6 +56,12 @@ typedef struct ResolvedMember {
     struct SemanticVar* field;
     struct SemanticFunc* function;
 } ResolvedMember;
+
+
+typedef struct MemberSelection  {
+    struct ResolvedMember member;
+    struct ResolvedMember readMember;
+} MemberSelection;
 
 
 typedef struct ExprResult {
@@ -69,6 +80,7 @@ typedef struct SemanticContext {
     struct SemanticProgram* semantic;
     struct SemanticClass* currentClass;
     struct SemanticFunc* currentFunc;
+    int inSuperInitializer;
 
     struct LocalScope* scope;
 
@@ -217,7 +229,7 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 //----(логические)----
 
 //----(присваивание)----
-ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target);
+ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, ClassMemberAccess access);
 ExprResult checkAssignmentValue(SemanticContext* context, SemanticType* targetType, ExprResult value);
 
 ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr);
