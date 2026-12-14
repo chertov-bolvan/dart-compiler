@@ -10,12 +10,18 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr);
-SemanticVar* findInitializerField(SemanticContext* context, const char* name);
-int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field);
+// SemanticVar* findInitializerField(SemanticContext* context, const char* name);
+// int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field);
 ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMemberAccess access);
 int isPrivateMemberName(const char* name);
 int checkMemberAccess(SemanticClass* caller, SemanticClass* owner, const char* name);
 ExprResult analyzeUpdateTarget(SemanticContext* context, ExprNode* target);
+MemberSelection selectMember(MemberReceiver left, const char* name, ClassMemberAccess access);
+int canUseThis(SemanticContext* context);
+ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess);
+int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result);
+int localMemberShadowsType(SemanticContext* context, const char* name);
+
 
 ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVar);
 ExprState checkAssignable(SemanticContext* context, SemanticType* value, SemanticType* target);
@@ -730,9 +736,9 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 
 
 //----(присваивание)----
-ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target) {
+ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, ClassMemberAccess access) {
     if (target->type == AccessFieldType) {
-        return analyzeMemberAccess(context, target, MemberWrite);
+        return analyzeMemberAccess(context, target, access);
     }
 
     if (target->type == AccessArrElementType)
@@ -748,6 +754,12 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target) {
 
     char* name = target->id;
     LocalDeclaration* local = findLocal(context, name);
+
+    ExprResult member;
+    if (local == NULL && tryAnalyzeLocalMember(context, name, NULL, access, &member)) {
+        return member;
+    }
+
     SemanticVar* global = local == NULL ? mapGet(&context->semantic->globalVars, name) : NULL;
 
     if (local == NULL && global == NULL) {
@@ -787,7 +799,7 @@ ExprResult checkAssignmentValue(SemanticContext* context, SemanticType* targetTy
 
 
 ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr) {
-    ExprResult target = analyzeAssignableTarget(context, expr->left);
+    ExprResult target = analyzeAssignableTarget(context, expr->left, MemberWrite);
 
     if (target.state != ExprTyped)
         return target;
@@ -1006,13 +1018,21 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case AccessFieldType:
             return analyzeMemberAccess(context, expr, MemberRead);
         case ThisType: {
-            if (context->currentClass != NULL && context->currentFunc == NULL) {
+            if (!canUseThis(context)) {
                 fputs("Invalid reference to 'this' expression.\n", stderr);
 
                 return (ExprResult){ExprFailed, NULL};
             }
 
-            return (ExprResult){ExprDeferred, NULL};
+            SemanticClass* owner = context->currentClass;
+            SemanticType* type = getSemanticType(semantic, owner->instanceType, owner, NULL);
+
+            return (ExprResult){ExprTyped, type};
+        }
+        case SuperType: {
+            fputs("Can't use 'super' as an expression.\n", stderr);
+
+            return (ExprResult){ExprFailed, NULL};
         }
         case UminusType: {
             ExprNode* right = expr->right;
@@ -1114,21 +1134,43 @@ ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVa
 }
 
 
+SemanticVar* findExtendsStaticField(SemanticClass* owner, const char* name) {
+    if (owner == NULL || isPrivateMemberName(name)) {
+        return NULL;
+    }
+
+    for (SemanticClass* parent = owner->parent; parent != NULL; parent = parent->parent) {
+        SemanticVar* field = mapGet(&parent->fields, name);
+        
+        if (field != NULL && field->isStatic) {
+            return field;
+        }
+    }
+
+    return NULL;
+}
+
+
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
     LocalDeclaration* local = findLocal(context, id);
     if (local != NULL)
         return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
 
-    SemanticVar* field = findInitializerField(context, id);
-    if (IsInitializerFieldInScope(context, field)) {
-        if (!field->isStatic) {
-            fprintf(stderr, "The instance member '%s' can't be accessed in an initializer. Try replacing the reference to the instance member with a different expression.\n", id);
-
-            return (ExprResult){ExprFailed, NULL};
-        }
-
-        return resolveVariableType(context, field);
+    ExprResult member;
+    if (tryAnalyzeLocalMember(context, id, NULL, MemberRead, &member)) {
+        return member;
     }
+    
+        // SemanticVar* field = findInitializerField(context, id);
+    // if (IsInitializerFieldInScope(context, field)) {
+    //     if (!field->isStatic) {
+    //         fprintf(stderr, "The instance member '%s' can't be accessed in an initializer. Try replacing the reference to the instance member with a different expression.\n", id);
+
+    //         return (ExprResult){ExprFailed, NULL};
+    //     }
+
+    //     return resolveVariableType(context, field);
+    // }
 
     SemanticProgram* semantic = context->semantic;
     SemanticVar* semanticVar = mapGet(&semantic->globalVars, id);
@@ -1140,6 +1182,8 @@ ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
     if (topLevelNameTaken(semantic, id) || mapGet(&semantic->baseClasses, id) != NULL) {
         return (ExprResult){ExprDeferred, NULL};
     }
+
+    SemanticVar* field = findExtendsStaticField(context->currentClass, id);
 
     if (field != NULL) {
         fprintf(stderr, "Static members from supertypes must be qualified by the name of the defining type. Try adding '%s.' before the name.\n", field->owner->className);
@@ -1429,7 +1473,7 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
 SemanticClass* findConstructorClass(SemanticContext* context, const char* name) {
     SemanticProgram* semantic = context->semantic;
 
-    if (findLocal(context, name) != NULL || IsInitializerFieldInScope(context, findInitializerField(context, name))) {
+    if (findLocal(context, name) != NULL || localMemberShadowsType(context, name)) {
         return NULL;
     }
 
@@ -1502,17 +1546,29 @@ ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
 
 
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
-    SemanticVar* field = findInitializerField(context, expr->id);
-    if (field != NULL && !field->isStatic) {
-            fprintf(stderr, "The instance member '%s' can't be accessed in an initializer. Try replacing the reference to the instance member with a different expression.\n", expr->id);
 
-            return (ExprResult){ExprFailed, NULL};
-    } 
-
-    if (findLocal(context, expr->id) != NULL || IsInitializerFieldInScope(context, field)) {
+    if (findLocal(context, expr->id) != NULL) {
         fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
+
         return (ExprResult){ExprFailed, NULL};
     }
+
+    ExprResult member;
+    if (tryAnalyzeLocalMember(context, expr->id, expr->args, MemberCall, &member)) {
+        return member;
+    }
+
+    // SemanticVar* field = findInitializerField(context, expr->id);
+    // if (field != NULL && !field->isStatic) {
+    //         fprintf(stderr, "The instance member '%s' can't be accessed in an initializer. Try replacing the reference to the instance member with a different expression.\n", expr->id);
+
+    //         return (ExprResult){ExprFailed, NULL};
+    // } 
+
+    // if (findLocal(context, expr->id) != NULL || IsInitializerFieldInScope(context, field)) {
+    //     fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
+    //     return (ExprResult){ExprFailed, NULL};
+    // }
 
     SemanticProgram* semantic = context->semantic;
     SemanticFunc* target = mapGet(&semantic->functions, expr->id);
@@ -1861,6 +1917,7 @@ int checkSuperConstructor(SemanticProgram* semantic, SemanticFunc* constructor) 
     context->semantic = semantic;
     context->currentClass = constructor->owner;
     context->currentFunc = constructor;
+    context->inSuperInitializer = 1;
 
     LocalScope scope = {0};
     enterScope(context, &scope);
@@ -1897,26 +1954,26 @@ int checkSuperConstructors(SemanticProgram* semantic) {
 }
 
 
-int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field) {
-    return field != NULL && (!field->isStatic || field->owner == context->currentClass);
-}
+// int IsInitializerFieldInScope(SemanticContext* context, SemanticVar* field) {
+//     return field != NULL && (!field->isStatic || field->owner == context->currentClass);
+// }
 
 
-SemanticVar* findInitializerField(SemanticContext* context, const char* name) {
-    if (context->currentClass == NULL || context->currentFunc != NULL) {
-        return NULL;
-    }
+// SemanticVar* findInitializerField(SemanticContext* context, const char* name) {
+//     if (context->currentClass == NULL || context->currentFunc != NULL) {
+//         return NULL;
+//     }
 
-    for (SemanticClass* owner = context->currentClass; owner != NULL; owner = owner->parent) {
-        SemanticVar* field = mapGet(&owner->fields, name);
+//     for (SemanticClass* owner = context->currentClass; owner != NULL; owner = owner->parent) {
+//         SemanticVar* field = mapGet(&owner->fields, name);
 
-        if (field != NULL && (owner == context->currentClass || !isPrivateMemberName(name))) {
-            return field;
-        }
-    }
+//         if (field != NULL && (owner == context->currentClass || !isPrivateMemberName(name))) {
+//             return field;
+//         }
+//     }
 
-    return NULL;
-}
+//     return NULL;
+// }
 
 
 int checkFieldInitializers(SemanticContext* context) {
@@ -1961,11 +2018,21 @@ int checkMemberAccess(SemanticClass* caller, SemanticClass* owner, const char* n
 
 
 MemberReceiver resolveMemberReceiver(SemanticContext* context, ExprNode* expr) {
+    if (expr != NULL && expr->type == SuperType) {
+        if (!canUseThis(context) || expr->insideParens || context->currentClass->parent == NULL) {
+            fputs("Invalid context for 'super' invocation.\n", stderr);
+
+            return (MemberReceiver){ExprFailed, NULL, ReceiverSuper};
+        }
+
+        return (MemberReceiver){ExprTyped, context->currentClass->parent, ReceiverSuper};
+    }
+
     if (expr != NULL && expr->type == IdType && !expr->insideParens) {
         SemanticClass* owner = findConstructorClass(context, expr->id);
         
         if (owner != NULL) {
-            return (MemberReceiver){ExprTyped, owner, 1};
+            return (MemberReceiver){ExprTyped, owner, ReceiverClass};
         }
     }
 
@@ -1973,7 +2040,7 @@ MemberReceiver resolveMemberReceiver(SemanticContext* context, ExprNode* expr) {
 
     SemanticClass* owner = value.state == ExprTyped ? value.type->semanticClass : NULL;
 
-    return (MemberReceiver){value.state, owner, 0};
+    return (MemberReceiver){value.state, owner, ReceiverInstance};
 }
 
 
@@ -2016,18 +2083,36 @@ int isStaticMember(ResolvedMember member) {
 }
 
 
+int isAbstractMember(ResolvedMember member) {
+    return member.function != NULL && member.function->func != NULL && member.function->func->body == NULL;
+}
+
+
 ResolvedMember findQualifiedMember(MemberReceiver receiver, const char* name, ClassMemberAccess access) {
     ResolvedMember resolvedMember = findDeclMember(receiver.owner, name, access);
+    int isSuper = receiver.type == ReceiverSuper;
 
-    if (receiver.isStatic || isPrivateMemberName(name) || (resolvedMember.owner != NULL && !isStaticMember(resolvedMember))) {
+    if (receiver.type == ReceiverClass || isPrivateMemberName(name) || (receiver.type == ReceiverLocal && resolvedMember.owner != NULL)) {
+        return resolvedMember;
+    }
+
+    if (resolvedMember.owner != NULL && !isStaticMember(resolvedMember) && (!isSuper || !isAbstractMember(resolvedMember))) {
         return resolvedMember;
     }
 
     for (SemanticClass* owner = receiver.owner->parent; owner != NULL; owner = owner->parent) {
         ResolvedMember parentMember = findDeclMember(owner, name, access);
 
-        if (parentMember.owner != NULL && !isStaticMember(parentMember)) {
+        if (parentMember.owner == NULL || isStaticMember(parentMember)) {
+            continue;
+        }
+
+        if (!isSuper || !isAbstractMember(parentMember)) {
             return parentMember;
+        }
+
+        if (resolvedMember.owner == NULL || isStaticMember(resolvedMember)) {
+            resolvedMember = parentMember;
         }
     }
 
@@ -2045,25 +2130,18 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
         return (ExprResult){ExprDeferred, NULL};
     }
 
-    if (access == MemberCall && left.isStatic && findConstructor(left.owner, expr->id) != NULL) {
+    if (access == MemberCall && left.type == ReceiverClass && findConstructor(left.owner, expr->id) != NULL) {
         return analyzeConstructorCall(context, left.owner, expr->id, expr->args);
     }
 
-    ClassMemberAccess memberAccess = access == MemberUpdate ? MemberWrite : access;
-    ResolvedMember member = findQualifiedMember(left, expr->id, memberAccess);
-    ResolvedMember readMember = {0};
+    MemberSelection selection = selectMember(left, expr->id, access);
 
-    if (access == MemberUpdate || (access == MemberWrite && member.owner == NULL)) {
-        readMember = findQualifiedMember(left, expr->id, MemberRead);
+    return analyzeSelectedMember(context, left, selection, expr->id, expr->args, access);
+}
 
-        if (member.owner == NULL) {
-            member = readMember;
-        }
-    }
 
-    if (member.owner != NULL && !checkMemberAccess(context->currentClass, member.owner, expr->id)) {
-        return (ExprResult){ExprFailed, NULL};
-    }
+ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess access) {
+    ResolvedMember member = selection.member;
 
     const char* type;
     if (access == MemberRead) {
@@ -2077,33 +2155,56 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
     }
 
     if (member.owner == NULL) {
-        fprintf(stderr, "The %s '%s' isn't defined for the type '%s'.\n", type, expr->id, left.owner->className);
+        fprintf(stderr, "The %s '%s' isn't defined for the type '%s'.\n", type, name, left.owner->className);
 
         return (ExprResult){ExprFailed, NULL};
     }
 
-    if (left.isStatic && !isStaticMember(member)) {
-        fprintf(stderr, "Instance member '%s' can't be accessed using static access.\n", expr->id);
+    if (!checkMemberAccess(context->currentClass, member.owner, name)) {
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    int isStatic = isStaticMember(member);
+
+    if (left.type == ReceiverClass && !isStatic) {
+        fprintf(stderr, "Instance member '%s' can't be accessed using static access.\n", name);
 
         return (ExprResult){ExprFailed, NULL};
     }
 
-    if (!left.isStatic && isStaticMember(member)) {
-        fprintf(stderr, "The static %s '%s' can't be accessed through an instance. Try using the class '%s' to access the %s.\n", type, expr->id, member.owner->className, type);
+    if ((left.type == ReceiverInstance || left.type == ReceiverSuper) && isStatic) {
+        fprintf(stderr, "The static %s '%s' can't be accessed through an instance. Try using the class '%s' to access the %s.\n", type, name, member.owner->className, type);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (left.type == ReceiverLocal && !isStaticMember(member) && !canUseThis(context)) {
+        if (context->currentFunc == NULL || context->inSuperInitializer) {
+            fprintf(stderr, "The instance member '%s' can't be accessed in an initializer. Try replacing the reference to the instance member with a different expression.\n", name);
+        }
+        else {
+            fputs("Instance members can't be accessed from a static method. Try removing the reference to the instance member, or removing the keyword 'static' from the method.\n", stderr);
+        }
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (left.type == ReceiverSuper && isAbstractMember(member)) {
+        fprintf(stderr, "The %s '%s' is always abstract in the supertype.\n", type, name);
 
         return (ExprResult){ExprFailed, NULL};
     }
 
     if (access == MemberWrite || access == MemberUpdate) {
-        if (access == MemberUpdate && (member.field == NULL || member.field != readMember.field)) {
-            fprintf(stderr, "The property '%s' can't be uset with compound assignment or inc/dec.\n", expr->id);
+        if (access == MemberUpdate && (member.field == NULL || member.field != selection.readMember.field)) {
+            fprintf(stderr, "The property '%s' can't be uset with compound assignment or inc/dec.\n", name);
 
             return (ExprResult){ExprFailed, NULL};
         }
 
         if (member.field != NULL) {
             if (member.field->modifier != NoModifier) {
-                fprintf(stderr, "'%s' can't be used as a setter because it's final. Try finding a different setter, or making '%s' non-final.\n", expr->id, expr->id);
+                fprintf(stderr, "'%s' can't be used as a setter because it's final. Try finding a different setter, or making '%s' non-final.\n", name, name);
 
                 return (ExprResult){ExprFailed, NULL};
             }
@@ -2114,7 +2215,7 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
         SemanticFunc* setter = member.function;
 
         if (setter->type != SemanticSetter) {
-            fprintf(stderr, "There isn't a setter named '%s' in class '%s'. Try correcting the name to reference an existing setter, or declare the setter.\n", expr->id, left.owner->className);
+            fprintf(stderr, "There isn't a setter named '%s' in class '%s'. Try correcting the name to reference an existing setter, or declare the setter.\n", name, left.owner->className);
 
             return (ExprResult){ExprFailed, NULL};
         }
@@ -2142,7 +2243,7 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
             return (ExprResult){ExprFailed, NULL};
         }
 
-        ExprState state = bindCallArguments(context, func, expr->args);
+        ExprState state = bindCallArguments(context, func, args);
         SemanticType* type = state == ExprTyped ? func->returnType : NULL;
 
         return (ExprResult){state, type};
@@ -2160,11 +2261,57 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
 
 
 ExprResult analyzeUpdateTarget(SemanticContext* context, ExprNode* target) {
-    if (target->type == AccessFieldType) {
-        return analyzeMemberAccess(context, target, MemberUpdate);
+    return analyzeAssignableTarget(context, target, MemberUpdate);
+}
+
+
+int canUseThis(SemanticContext* context) {
+    return context->currentClass != NULL && context->currentFunc != NULL && !context->currentFunc->isStatic && !context->inSuperInitializer;
+}
+
+
+MemberSelection selectMember(MemberReceiver left, const char* name, ClassMemberAccess access) {
+    ClassMemberAccess memberAccess = access == MemberUpdate ? MemberWrite : access;
+
+    MemberSelection selection = {0};
+    selection.member = findQualifiedMember(left, name, memberAccess);
+
+    if (access == MemberUpdate || (access == MemberWrite && selection.member.owner == NULL)) {
+        selection.readMember = findQualifiedMember(left, name, MemberRead);
+
+        if (selection.member.owner == NULL) {
+            selection.member = selection.readMember;
+        }
     }
 
-    return analyzeAssignableTarget(context, target);
+    return selection;
+}
+
+
+int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result) {
+    if (context->currentClass == NULL) {
+        return 0;
+    }
+
+    MemberReceiver left = {ExprTyped, context->currentClass, ReceiverLocal};
+    MemberSelection selection = selectMember(left, name, access);
+
+    if(selection.member.owner == NULL) {
+        return 0;
+    }
+
+    *result = analyzeSelectedMember(context, left, selection, name, args, access);
+    return 1;
+}
+
+
+int localMemberShadowsType(SemanticContext* context, const char* name) {
+    if (context->currentClass == NULL) {
+        return 0;
+    }
+
+    MemberReceiver left = {ExprTyped, context->currentClass, ReceiverLocal};
+    return findQualifiedMember(left, name, MemberRead).owner != NULL;
 }
 
 
