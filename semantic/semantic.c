@@ -2315,6 +2315,150 @@ int localMemberShadowsType(SemanticContext* context, const char* name) {
 }
 
 
+int isInstancePropertyAccessor(ResolvedMember member, ClassMemberAccess access) {
+    if (member.owner == NULL || isStaticMember(member)) {
+        return 0;
+    }
+
+    SemanticFuncType type = access == MemberRead ? SemanticGetter : SemanticSetter;
+    return member.field != NULL || member.function->type == type;
+}
+
+
+SemanticType* propertyAccessorType(ResolvedMember member, ClassMemberAccess access) {
+    if (member.field != NULL) {
+        return member.field->type;
+    }
+
+    SemanticFunc* accessor = member.function;
+    if (!accessor->signatureValid) {
+        return NULL;
+    }
+
+    if (access == MemberRead) {
+        return accessor->returnType;
+    }
+
+    SemanticParam* param = mapValueAt(&accessor->parameters, 0);
+    return param->type;
+}
+
+
+int checkPropertyOverride(SemanticClass* owner, const char* name, ClassMemberAccess access) {
+    if (owner->parent == NULL || isPrivateMemberName(name)) {
+        return 1;
+    }
+
+    ResolvedMember current = findDeclMember(owner, name, access);
+    if(!isInstancePropertyAccessor(current, access)) {
+        return 1;
+    }
+
+    MemberReceiver parent = {ExprTyped, owner->parent, ReceiverInstance};
+    ResolvedMember parentMember = findQualifiedMember(parent, name, access);
+
+    if (!isInstancePropertyAccessor(parentMember, access)) {
+        return 1;
+    }
+
+    SemanticType* currentType = propertyAccessorType(current, access);
+    SemanticType* parentType = propertyAccessorType(parentMember, access);
+
+    if (currentType == NULL || parentType == NULL || currentType == parentType) {
+        return 1;
+    }
+
+    fprintf(stderr, "'%s' of type '", name);
+    printSemanticType(currentType);
+    fprintf(stderr, "' isn't a valid override of '%s' of type '", name);
+    printSemanticType(parentType);
+    fputs("'.\n", stderr);
+
+    return 0;
+}
+
+
+int checkAbstractAccessors(SemanticClass* owner, ClassMemberAccess access) {
+    Map checked = {0};
+    int success = 1;
+
+    for (SemanticClass* current = owner; current != NULL && current->classDecl != NULL; current = current->parent) {
+        if (current != owner && current->classDecl->classModifier != AbstractClassModifier) {
+            break;
+        }
+
+        Map* accessors = access == MemberRead ? &current->getters : &current->setters;
+        
+        for (size_t i = 0; i < mapSize(accessors); i++) {
+            SemanticFunc* currentAccessor = mapValueAt(accessors, i);
+
+            if (currentAccessor->isStatic || isPrivateMemberName(currentAccessor->name) || currentAccessor->func->body != NULL || !mapInsert(&checked, currentAccessor->name, currentAccessor)) {
+                continue;
+            }
+
+            if (current == owner) {
+                fprintf(stderr, "'%s' must have a method body because '%s' isn't abstract. Try making '%s' abstract, or adding a body to '%s'.\n", currentAccessor->name, current->className, current->className, currentAccessor->name);
+                success = 0;
+                continue;
+            }
+
+            MemberReceiver receiver = {ExprTyped, owner, ReceiverSuper};
+            ResolvedMember implementation = findQualifiedMember(receiver, currentAccessor->name, access);
+
+            if (isInstancePropertyAccessor(implementation, access) && !isAbstractMember(implementation)) {
+                continue;
+            }
+
+            const char* type = access == MemberRead ? "getter" : "setter";
+            fprintf(stderr, "Missing concrete implementation of '%s %s.%s'. Try implementing the missing method, or make the class abstract.\n", type, current->className, currentAccessor->name);
+
+            success = 0;
+        }
+    }
+
+    mapFree(&checked);
+    return success;
+}
+
+int checkClassProperties(SemanticProgram* semantic) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* owner = mapValueAt(&semantic->classes, i);
+
+        for (size_t j = 0; j < mapSize(&owner->fields); j++) {
+            SemanticVar* field = mapValueAt(&owner->fields, j);
+            const char* name = field->varDecl->id;
+
+            success = checkPropertyOverride(owner, name, MemberRead) && success;
+
+            if (field->modifier == NoModifier) {
+                success = checkPropertyOverride(owner, name, MemberWrite) && success;
+            }
+        }
+
+        for (size_t j = 0; j < mapSize(&owner->getters); j++) {
+            SemanticFunc* getter = mapValueAt(&owner->getters, j);
+
+            success = checkPropertyOverride(owner, getter->name, MemberRead) && success;
+        }
+
+        for (size_t j = 0; j < mapSize(&owner->setters); j++) {
+            SemanticFunc* setter = mapValueAt(&owner->setters, j);
+
+            success = checkPropertyOverride(owner, setter->name, MemberWrite) && success;
+        }
+
+        if (owner->classDecl->classModifier != AbstractClassModifier) {
+            success = checkAbstractAccessors(owner, MemberRead) && success;
+            success = checkAbstractAccessors(owner, MemberWrite) && success;
+        }
+    }
+
+    return success;
+}
+
+
 
 
 
@@ -2823,6 +2967,8 @@ int octavia_stage2(SemanticProgram* semantic) {
             success = 0;
         }
     }
+
+    success = checkClassProperties(semantic) && success;
 
     return success;
 }
