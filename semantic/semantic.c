@@ -517,6 +517,8 @@ const char* getPrimitiveTypeName(SemanticTypeEnum type) {
             return "bool";
         case SemanticTypeString:
             return "String";
+        case SemanticTypeNull:
+            return "Null";
         default:
             return NULL;
     }
@@ -552,6 +554,16 @@ SemanticType* getPrimitiveType(SemanticProgram* semantic, SemanticTypeEnum type)
     SemanticClass* semanticClass = mapGet(&semantic->baseClasses, getPrimitiveTypeName(type));
 
     return getSemanticType(semantic, type, semanticClass, NULL);
+}
+
+SemanticType* getInferredVariableType(SemanticProgram* semantic, SemanticType* type, VarDeclModifier modifier) {
+    if (type->type == SemanticTypeNull && modifier == NoModifier) {
+        SemanticClass* class = mapGet(&semantic->baseClasses, "Object");
+
+        return getSemanticType(semantic, SemanticTypeClass, class, NULL);
+    }
+
+    return type;
 }
 
 
@@ -946,6 +958,9 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case StringType:
             type = SemanticTypeString;
             break;
+        case NullType:
+            type = SemanticTypeNull;
+            break;
         case ListLiteralType:
             return analyzeListLiteral(context, expr, expectedType);
         case AccessArrElementType:
@@ -1119,6 +1134,8 @@ ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVa
 
     switch (result.state) {
         case ExprTyped:
+            result.type = getInferredVariableType(context->semantic, result.type, semanticVar->modifier);
+
             semanticVar->type = result.type;
             semanticVar->typeState = VarTypeResolved;
             break;
@@ -1201,6 +1218,15 @@ ExprState checkAssignable(SemanticContext* context, SemanticType* value, Semanti
     if (value == target) {
         return ExprTyped;
     }
+
+    if (value->type == SemanticTypeVoid || target->type == SemanticTypeVoid)
+        return ExprFailed;
+
+    if (value->type == SemanticTypeNull)
+        return ExprTyped;
+
+    if (target->type == SemanticTypeNull)
+        return ExprFailed;
 
     if (value->type == SemanticTypeArray && target->type == SemanticTypeArray) {
         return checkAssignable(context, value->arrayElementType, target->arrayElementType);
@@ -2559,7 +2585,7 @@ int registerBaseClass(SemanticProgram* semantic) {
         char* classJvmName;
         char* parentName;
         SemanticTypeEnum type;
-    } classes[7] = {
+    } classes[8] = {
         {"Object", "dart_objects/DartObject", NULL, SemanticTypeClass},
         {"num", "dart_objects/DartNum", "Object", SemanticTypeClass},
         {"int", "dart_objects/DartInt", "num", SemanticTypeInt},
@@ -2567,9 +2593,10 @@ int registerBaseClass(SemanticProgram* semantic) {
         {"bool", "dart_objects/DartBool", "Object", SemanticTypeBool},
         {"String", "dart_objects/DartString", "Object", SemanticTypeString},
         {"List", "dart_objects/DartList", "Object", SemanticTypeArray},
+        {"Null", "dart_objects/DartObject", "Object", SemanticTypeNull},
     };
 
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 8; i++) {
         SemanticClass* class = calloc(1, sizeof(SemanticClass));
 
         if (class == NULL)
@@ -2705,7 +2732,7 @@ int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl) {
             if (value.state != ExprTyped)
                 type = NULL;
             else if (declaredType == NULL)
-                type = value.type; 
+                type = getInferredVariableType(context->semantic, value.type, decl->modifier); 
             else if (checkAssignable(context, value.type, declaredType) != ExprTyped) {
                 fputs("A value of type '", stderr);
                 printSemanticType(value.type);
@@ -2746,16 +2773,13 @@ int analizeReturn(SemanticContext* context, ExprNode* expr) {
         fputs("The return value is missing after 'return'.", stderr);
         return 0;
     }
-
-    if (expr->type == NullType)
-        return 1;
-
+    
     ExprResult value = isReturnVoid ? analyzeExpr(context, expr, returnType) : analyzeValueExpr(context, expr, returnType);
 
     if (value.state != ExprTyped) 
         return 0;
 
-    if (checkAssignable(context, value.type, returnType) == ExprTyped || isReturnVoid && value.type->type == SemanticTypeVoid)
+    if (checkAssignable(context, value.type, returnType) == ExprTyped || (isReturnVoid && (value.type->type == SemanticTypeVoid || value.type->type == SemanticTypeNull)))
         return 1;
 
     fputs("A value of type '", stderr);

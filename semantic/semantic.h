@@ -20,7 +20,7 @@ typedef enum SemanticFuncType {
 
 
 typedef enum SemanticTypeEnum {
-    SemanticTypeInt, SemanticTypeDouble, SemanticTypeBool, SemanticTypeString, SemanticTypeVoid, SemanticTypeClass, SemanticTypeArray
+    SemanticTypeInt, SemanticTypeDouble, SemanticTypeBool, SemanticTypeString, SemanticTypeVoid, SemanticTypeClass, SemanticTypeArray, SemanticTypeNull
 } SemanticTypeEnum;
 
 
