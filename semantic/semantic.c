@@ -2396,16 +2396,16 @@ int checkAbstractAccessors(SemanticClass* owner, ClassMemberAccess access) {
                 continue;
             }
 
-            if (current == owner) {
-                fprintf(stderr, "'%s' must have a method body because '%s' isn't abstract. Try making '%s' abstract, or adding a body to '%s'.\n", currentAccessor->name, current->className, current->className, currentAccessor->name);
-                success = 0;
-                continue;
-            }
-
             MemberReceiver receiver = {ExprTyped, owner, ReceiverSuper};
             ResolvedMember implementation = findQualifiedMember(receiver, currentAccessor->name, access);
 
             if (isInstancePropertyAccessor(implementation, access) && !isAbstractMember(implementation)) {
+                continue;
+            }
+
+            if (current == owner) {
+                fprintf(stderr, "'%s' must have a method body because '%s' isn't abstract. Try making '%s' abstract, or adding a body to '%s'.\n", currentAccessor->name, current->className, current->className, currentAccessor->name);
+                success = 0;
                 continue;
             }
 
@@ -2419,6 +2419,58 @@ int checkAbstractAccessors(SemanticClass* owner, ClassMemberAccess access) {
     mapFree(&checked);
     return success;
 }
+
+
+int checkExtendsMemberConflict(ResolvedMember member) {
+    SemanticClass* owner = member.owner;
+
+    const char* name = member.field != NULL ? member.field->varDecl->id : member.function->name;
+
+    if (owner->parent == NULL || isPrivateMemberName(name)) {
+        return 1;
+    }
+
+    MemberReceiver parent = {ExprTyped, owner->parent, ReceiverInstance};
+
+    ResolvedMember parentRead = findQualifiedMember(parent, name, MemberRead);
+    ResolvedMember parentWrite = findQualifiedMember(parent, name, MemberWrite);
+
+    int hasRead = parentRead.owner != NULL && !isStaticMember(parentRead);
+    int hasWrite = parentWrite.owner != NULL && !isStaticMember(parentWrite);
+
+    if (isStaticMember(member)) {
+        if (!hasRead && !hasWrite) {
+            return 1;
+        }
+
+        SemanticClass* parentOwner = hasRead ? parentRead.owner : parentWrite.owner;
+
+        fprintf(stderr, "Class '%s' can't define static member '%s' and have instance member '%s.%s' with the same name. Try renaming the member to a name that doesn't conflict.\n", owner->className, name, parentOwner->className, name);
+
+        return 0;
+    }
+
+    int isMethod = member.function != NULL && member.function->type == SemanticMethod;
+    int extendsMethod = hasRead && parentRead.function != NULL && parentRead.function->type == SemanticMethod;
+    int extendsGetter = hasRead && !extendsMethod;
+
+    if (isMethod && (extendsGetter || hasWrite)) {
+        SemanticClass* parentOwner = extendsGetter ? parentRead.owner : parentWrite.owner;
+
+        fprintf(stderr, "Class '%s' can't define method '%s' and have field '%s.%s' with the same name. Try converting the method to a getter, or renaming the method to a name that doesn't conflict.\n", owner->className, name, parentOwner->className, name);
+
+        return 0;
+    }
+
+    if (!isMethod && extendsMethod) {
+        fprintf(stderr, "Class '%s' can't define field '%s' and have method '%s.%s' with the same name. Try converting the getter to a method, or renaming the field to a name that doesn't conflict.\n", owner->className, name, parentRead.owner->className, name);
+
+        return 0;
+    }
+
+    return 1;
+}
+
 
 int checkClassProperties(SemanticProgram* semantic) {
     int success = 1;
@@ -2453,6 +2505,43 @@ int checkClassProperties(SemanticProgram* semantic) {
             success = checkAbstractAccessors(owner, MemberRead) && success;
             success = checkAbstractAccessors(owner, MemberWrite) && success;
         }
+    }
+
+    return success;
+}
+
+
+int checkExtendsMemberConflictsInFuncMap(SemanticClass* owner, Map* functions) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(functions); i++) {
+        SemanticFunc* func = mapValueAt(functions, i);
+
+        ResolvedMember member = {owner, NULL, func};
+
+        success = checkExtendsMemberConflict(member) && success;
+    }
+
+    return success;
+}
+
+
+int checkExtendsMemberConflicts(SemanticProgram* semantic) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* owner = mapValueAt(&semantic->classes, i);
+
+        for (size_t j = 0; j < mapSize(&owner->fields); j++) {
+            SemanticVar* field = mapValueAt(&owner->fields, j);
+            ResolvedMember member = {owner, field, NULL};
+
+            success = checkExtendsMemberConflict(member) && success;
+        }
+
+        success = checkExtendsMemberConflictsInFuncMap(owner, &owner->methods) && success;
+        success = checkExtendsMemberConflictsInFuncMap(owner, &owner->getters) && success;
+        success = checkExtendsMemberConflictsInFuncMap(owner, &owner->setters) && success;
     }
 
     return success;
@@ -2950,6 +3039,7 @@ int octavia_stage2(SemanticProgram* semantic) {
     int success = resolveFuncSignaturesInMap(semantic, &semantic->functions);
     success = resolveClassMemberTypes(semantic) && success;
     success = resolveGlobalVarTypes(semantic) && success;
+    success = checkExtendsMemberConflicts(semantic) && success;
     success = checkMethodOverrides(semantic) && success;
     success = checkAbstractMethods(semantic) && success;
     success = registerDefaultConstructors(semantic) && success;
