@@ -2638,8 +2638,17 @@ int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl) {
 }
 
 int analizeReturn(SemanticContext* context, ExprNode* expr) {
-    SemanticType* returnType = context->currentFunc->returnType;
+    SemanticFunc* func = context->currentFunc;
+    SemanticType* returnType = func->returnType;
     int isReturnVoid = returnType->type == SemanticTypeVoid;
+
+    if (func->type == SemanticConstructor) {
+        if (expr == NULL)
+            return 1;
+
+        fputs("Constructors can't return values.\n", stderr);
+        return 0;
+    }
 
     if (expr == NULL) {
         if (isReturnVoid)
@@ -2648,6 +2657,9 @@ int analizeReturn(SemanticContext* context, ExprNode* expr) {
         fputs("The return value is missing after 'return'.", stderr);
         return 0;
     }
+
+    if (expr->type == NullType)
+        return 1;
 
     ExprResult value = isReturnVoid ? analyzeExpr(context, expr, returnType) : analyzeValueExpr(context, expr, returnType);
 
@@ -2868,6 +2880,52 @@ int analizeStmt(SemanticContext* context, StmtNode* stmt) {
     }
 }
 
+
+int analyzeFuncBody(SemanticProgram* semantic, SemanticFunc* func) {
+    if (func == NULL)
+        return 1;
+
+    if (!func->signatureValid)
+        return 0;
+
+    StmtNode* body;
+
+    if (func->type == SemanticConstructor)
+        body = func->constructor->body;
+    else 
+        body = func->func->body;
+
+    if (body == NULL)
+        return 1;
+
+    SemanticContext context = {0};
+    context.semantic = semantic;
+    context.currentClass = func->owner;
+    context.currentFunc = func;
+
+    LocalScope paramererScope = {0};
+    enterScope(&context, &paramererScope);
+
+    int success = addParametersToScope(&context, func) && analizeStmt(&context, body);
+
+    leaveScope(&context);
+
+    return success;
+}
+
+
+int analyzeFuncBodies(SemanticProgram* semantic, Map* funcs) {
+    int success = 1;
+
+    for (int i = 0; i < mapSize(funcs); i++) {
+        SemanticFunc* func = mapValueAt(funcs, i);
+
+        success = analyzeFuncBody(semantic, func) && success;
+    }
+
+    return success;
+}
+
 // ----анализ stmt----
 
 
@@ -2975,31 +3033,16 @@ int octavia_stage2(SemanticProgram* semantic) {
 
 
 int octavia_stage3(SemanticProgram* semantic) {
-    int success = 1;
+    int success = analyzeFuncBodies(semantic, &semantic->functions);
 
-    for (int i = 0; i < mapSize(&semantic->functions); i++) {
-        SemanticFunc* func = mapValueAt(&semantic->functions, i);
+    for (int i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* class = mapValueAt(&semantic->classes, i);
 
-        if (!func->signatureValid) {
-            success = 0;
-            continue;
-        }
-
-        StmtNode* body = func->func->body;
-        if (body == NULL)
-            continue;
-
-        SemanticContext context = {0};
-        context.semantic = semantic;
-        context.currentFunc = func;
-
-        LocalScope parameterScope = {0};
-        enterScope(&context, &parameterScope);
-
-        if (!addParametersToScope(&context, func) || !analizeStmt(&context, body))
-            success = 0;
-
-        leaveScope(&context);
+        success = analyzeFuncBodies(semantic, &class->methods) && success;
+        success = analyzeFuncBodies(semantic, &class->getters) && success;
+        success = analyzeFuncBodies(semantic, &class->setters) && success;
+        success = analyzeFuncBodies(semantic, &class->namedConstructors) && success;
+        success = analyzeFuncBody(semantic, class->unnamedConstructor) && success;
     }
 
     return success;

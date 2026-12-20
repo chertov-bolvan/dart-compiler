@@ -216,6 +216,8 @@ int analyzeForIn(SemanticContext* context, StmtNode* stmt);
 
 int analizeStmt(SemanticContext* context, StmtNode* stmt);
 
+int analyzeFuncBody(SemanticProgram* semantic, SemanticFunc* func);
+int analyzeFuncBodies(SemanticProgram* semantic, Map* funcs);
 // ----анализ stmt----
 
 
