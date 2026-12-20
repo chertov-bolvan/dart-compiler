@@ -810,6 +810,33 @@ ExprResult checkAssignmentValue(SemanticContext* context, SemanticType* targetTy
 }
 
 
+SemanticType* getCommonType(SemanticContext* context, SemanticType* left, SemanticType* right) {
+    SemanticProgram* semantic = context->semantic;
+
+    if (left->type == SemanticTypeVoid || right->type == SemanticTypeVoid)
+        return getSemanticType(semantic, SemanticTypeVoid, NULL, NULL);
+
+    if (checkAssignable(context, left, right) == ExprTyped)
+        return right;
+
+    if (checkAssignable(context, right, left) == ExprTyped)
+        return left;
+
+    if (left->type == SemanticTypeArray && right->type == SemanticTypeArray) {
+        SemanticType* elementType = getCommonType(context, left->arrayElementType, right->arrayElementType);
+
+        return getListType(context, elementType);
+    }
+
+    for (SemanticClass* leftClass = left->semanticClass; leftClass != NULL; leftClass = leftClass->parent) {
+        for (SemanticClass* rightClass = right->semanticClass; rightClass != NULL; rightClass = rightClass->parent) {
+            if (leftClass == rightClass)
+                return getSemanticType(semantic, leftClass->instanceType, leftClass, NULL);
+        }
+    }
+}
+
+
 ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr) {
     ExprResult target = analyzeAssignableTarget(context, expr->left, MemberWrite);
 
@@ -847,6 +874,30 @@ ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeTy
     return checkAssignmentValue(context, target.type, value);
 }
 
+
+ExprResult analyzeTernaryOperator(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
+    SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
+
+    ExprResult condition = analyzeValueExpr(context, expr->left, boolType);
+    ExprResult trueResult = analyzeValueExpr(context, expr->center, expectedType);
+    ExprResult falseResult = analyzeValueExpr(context, expr->right, expectedType);
+
+    if (condition.state == ExprTyped && condition.type->type != SemanticTypeBool) {
+        fputs("Conditions must have a static type of 'bool'.", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (condition.state == ExprFailed || trueResult.state == ExprFailed || falseResult.state == ExprFailed)
+        return (ExprResult){ExprFailed, NULL};
+
+    if (condition.state == ExprDeferred || trueResult.state == ExprDeferred || falseResult.state == ExprDeferred)
+        return (ExprResult){ExprDeferred, NULL};
+    
+    SemanticType* type = getCommonType(context, trueResult.type, falseResult.type);
+
+    return (ExprResult){ExprTyped, type};
+}
 
 //----(присваивание)----
 
@@ -1022,6 +1073,8 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
             return analyzeLogicalOperands(context, expr, "&&");
         case LogOrType: 
             return analyzeLogicalOperands(context, expr, "||");
+        case TernaryOperatorType:
+            return analyzeTernaryOperator(context, expr, expectedType);
         case IdType:
             return analyzeIdentifier(context, expr->id);
         case FuncType:

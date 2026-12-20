@@ -233,10 +233,12 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 //----(присваивание)----
 ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, ClassMemberAccess access);
 ExprResult checkAssignmentValue(SemanticContext* context, SemanticType* targetType, ExprResult value);
+SemanticType* getCommonType(SemanticContext* context, SemanticType* left, SemanticType* right);
 
 ExprResult analyzeAssignable(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeCompoundAssignment(SemanticContext* context, ExprNode* expr, ExprNodeType operation);
 ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeType operation);
+ExprResult analyzeTernaryOperator(SemanticContext* context, ExprNode* expr, SemanticType* expectedType);
 //----(присваивание)----
 
 //----(списки)----
