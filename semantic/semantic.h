@@ -34,6 +34,11 @@ typedef enum ExprState {
 } ExprState;
 
 
+typedef enum ConstCheckState {
+    ConstUnchecked, ConstChecking, ConstValid, ConstInvalid
+} ConstCheckState;
+
+
 typedef enum ClassMemberAccess {
     MemberRead, MemberWrite, MemberCall, MemberUpdate
 } ClassMemberAccess;
@@ -150,6 +155,8 @@ typedef struct SemanticVar {
     struct SemanticType* type;    
 
     VarTypeState typeState;
+
+    ConstCheckState constCheckState;
 } SemanticVar;
 
 
