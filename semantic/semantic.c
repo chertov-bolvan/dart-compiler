@@ -1712,27 +1712,28 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
 
 
 int checkVariableInitializer(SemanticContext* context, SemanticVar* semanticVar) {
+    ExprResult value;
+
     if (semanticVar->declType == NULL) {
-        ExprResult result = resolveVariableType(context, semanticVar);
-
-        return result.state != ExprFailed;
+        value = resolveVariableType(context, semanticVar);
     }
+    else {
+        if (semanticVar->type == NULL) {
+            return 0;
+        }
+    
+        if (semanticVar->varDecl->init == NULL) {
+            return 1;
+        }
 
-    if (semanticVar->type == NULL) {
-        return 0;
+        value = analyzeVariableInitializer(context->semantic, semanticVar, semanticVar->type, context->typeStep);
     }
-
-    if (semanticVar->varDecl->init == NULL) {
-        return 1;
-    }
-
-    ExprResult value = analyzeVariableInitializer(context->semantic, semanticVar, semanticVar->type, context->typeStep);
 
     if (value.state != ExprTyped) {
         return value.state != ExprFailed;
     }
 
-    if (checkAssignable(context, value.type, semanticVar->type) != ExprFailed) {
+    if (semanticVar->declType == NULL || checkAssignable(context, value.type, semanticVar->type) != ExprFailed) {
         return 1;
     }
 
@@ -2707,7 +2708,7 @@ int checkConstVariable(SemanticProgram* semantic, SemanticVar* var) {
 }
 
 
-isConstBinaryOperator(ExprNodeType type) {
+int isConstBinaryOperator(ExprNodeType type) {
     return getArithmeticOperator(type) != NULL || type == LessType || type == GreaterType || type == LEqType || type == GEqType || type == EqEqType || type == NEqType || type == LogAndType || type == LogOrType;
 }
 
@@ -2789,8 +2790,8 @@ int checkConstExpr(SemanticContext* context, ExprNode* expr, int inConstContext)
             return 0;            
         }
 
-        for (ExprNode* expr = expr->left; expr != NULL; expr = expr->next) {
-            if (!checkConstExpr(context, expr, 1)) {
+        for (ExprNode* exprNode = expr->left; exprNode != NULL; exprNode = exprNode->next) {
+            if (!checkConstExpr(context, exprNode, 1)) {
                 return 0;
             }
         }
@@ -2799,7 +2800,7 @@ int checkConstExpr(SemanticContext* context, ExprNode* expr, int inConstContext)
     }
 
     if (type == UminusType || type == NotType) {
-        return checkConstExpr(context, expr->left, inConstContext);
+        return checkConstExpr(context, expr->right, inConstContext);
     }
 
     if (type == TernaryOperatorType) {
@@ -2810,6 +2811,10 @@ int checkConstExpr(SemanticContext* context, ExprNode* expr, int inConstContext)
         return checkConstExpr(context, expr->left, inConstContext) && checkConstExpr(context, expr->right, inConstContext);
     }
 
+    if (type == IsType || type == NIsType || type == AsType) {
+        return checkConstExpr(context, expr->left, inConstContext);
+    }
+
     printNonConstExpr(inConstContext);
     return 0;   
 }
@@ -2818,8 +2823,8 @@ int checkConstExpr(SemanticContext* context, ExprNode* expr, int inConstContext)
 int checkConstDeclInMap(SemanticProgram* semantic, Map* vars) {
     int success = 1;
 
-    for (size_t i = 0; i < mapSize(&vars); i++) {
-        SemanticVar* var = mapValueAt(&vars, i);
+    for (size_t i = 0; i < mapSize(vars); i++) {
+        SemanticVar* var = mapValueAt(vars, i);
 
         if (var->modifier == ConstModifier && !checkConstVariable(semantic, var)) {
             success = 0;
@@ -2833,7 +2838,7 @@ int checkConstDeclInMap(SemanticProgram* semantic, Map* vars) {
 int checkConstDeclarations(SemanticProgram* semantic) {
     int success = checkConstDeclInMap(semantic, &semantic->globalVars);
 
-    for (size_t i = 0; i < mapSize(&semantic->classes, i); i++) {
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
         SemanticClass* owner = mapValueAt(&semantic->classes, i);
 
         success = checkConstDeclInMap(semantic, &owner->fields) && success;
@@ -2842,6 +2847,89 @@ int checkConstDeclarations(SemanticProgram* semantic) {
     return success;
 }
 
+
+int checkParameterDefaults(SemanticProgram* semantic, SemanticFunc* func) {
+    if (func == NULL) {
+        return 1;
+    }
+
+    int success = 1;
+
+    SemanticContext context = {0};
+    context.semantic = semantic;
+    context.currentClass = func->owner;
+
+    for (size_t i = 0; i < mapSize(&func->parameters); i++) {
+        SemanticParam* param = mapValueAt(&func->parameters, i);
+
+        ExprNode* value = param->paramNode->defaultValue;
+
+        if (value == NULL || param->type == NULL) {
+            continue;
+        }
+
+        ExprResult result = analyzeValueExpr(&context, value, param->type);
+
+        if (result.state == ExprFailed) {
+            success = 0;
+            continue;
+        }
+
+        if (!checkConstExpr(&context, value, 0)) {
+            success = 0;
+            continue;
+        }
+
+        if (result.state == ExprDeferred) {
+            fputs("ExprDeferred in checkParameterDefaults", stderr);
+
+            success = 0;
+            continue;            
+        }
+
+        if (checkAssignable(&context, result.type, param->type) != ExprTyped) {
+            fputs("A value of type '", stderr);
+            printSemanticType(result.type);
+            fputs("' can't be assigned to a variable of type '", stderr);
+            printSemanticType(param->type);
+            fputs("'. Try changing the type of the variable, or casting the right-hand type to '", stderr);
+            printSemanticType(param->type);
+            fputs("'.\n", stderr);
+
+            success = 0;
+        }
+    }
+
+    return success;
+}
+
+
+int checkParameterDefaultsInMap(SemanticProgram* semantic, Map* functions) {
+    int success = 1;
+    
+    for (size_t i = 0; i < mapSize(functions); i++) {
+        SemanticFunc* func = mapValueAt(functions, i);
+
+        success = checkParameterDefaults(semantic, func) && success;
+    }
+
+    return success;
+}
+
+
+int checkAllParameterDefaults(SemanticProgram* semantic) {
+    int success = checkParameterDefaultsInMap(semantic, &semantic->functions);
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* owner = mapValueAt(&semantic->classes, i);
+
+        success = checkParameterDefaultsInMap(semantic, &owner->methods) && success;
+        success = checkParameterDefaultsInMap(semantic, &owner->namedConstructors) && success;
+        success = checkParameterDefaults(semantic, owner->unnamedConstructor) && success;
+    }
+
+    return success;
+}
 
 
 
@@ -3414,6 +3502,8 @@ int octavia_stage2(SemanticProgram* semantic) {
     }
 
     success = checkClassProperties(semantic) && success;
+    success = checkConstDeclarations(semantic) && success;
+    success = checkAllParameterDefaults(semantic) && success;
 
     return success;
 }
