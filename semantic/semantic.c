@@ -621,7 +621,16 @@ ExprResult getArithmeticResult(SemanticContext* context, ExprNodeType operation,
     }
 
     if (leftResult.type->type == SemanticTypeArray && operation == AddType) {
-        return (ExprResult){ExprDeferred, NULL};
+        if (checkAssignable(context, rightResult.type, leftResult.type) == ExprTyped)
+            return leftResult;
+
+        fputs("The argument type '", stderr);
+        printSemanticType(rightResult.type);
+        fputs("' can't be assigned to the parameter type '", stderr);
+        printSemanticType(leftResult.type);
+        fputs("'.\n", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
     }
 
     const char* requiredType = NULL;
@@ -673,10 +682,15 @@ ExprResult analyzeArithmetic(SemanticContext* context, ExprNode* expr, SemanticT
     SemanticProgram* semantic = context->semantic;
     SemanticClass* numClass = mapGet(&semantic->baseClasses, "num");
 
-    ExprResult leftResult = analyzeValueExpr(context, expr->left, NULL);
+    SemanticType* leftExpextedType = expr->type == AddType && getListElementType(expectedType) != NULL ? expectedType : NULL;
+    ExprResult leftResult = analyzeValueExpr(context, expr->left, leftExpextedType);
+
     SemanticType* rightExpectedType = NULL;
 
-    if (leftResult.state == ExprTyped && expectedType != NULL && expectedType->type == SemanticTypeDouble && isNumericType(leftResult.type, numClass) && leftResult.type->type != SemanticTypeDouble && expr->type != DivType && expr->type != IntDivType) {
+    if (leftResult.state == ExprTyped && expr->type == AddType && leftResult.type->type == SemanticTypeArray) {
+        rightExpectedType = leftResult.type;
+    }
+    else if (leftResult.state == ExprTyped && expectedType != NULL && expectedType->type == SemanticTypeDouble && isNumericType(leftResult.type, numClass) && leftResult.type->type != SemanticTypeDouble && expr->type != DivType && expr->type != IntDivType) {
         rightExpectedType = expectedType;
     } 
 
@@ -755,7 +769,7 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, C
     }
 
     if (target->type == AccessArrElementType)
-        return analyzeListIndex(context, target);
+        return analyzeListIndex(context, target, access);
 
     if (target->type != IdType) {
         if (isAssignable(target))
@@ -856,7 +870,9 @@ ExprResult analyzeCompoundAssignment(SemanticContext* context, ExprNode* expr, E
     if (target.state != ExprTyped)
         return target;
 
-    ExprResult right = analyzeValueExpr(context, expr->right, NULL);
+    SemanticType* rightExpextedType = operation == AddType && target.type->type == SemanticTypeArray ? target.type : NULL;
+
+    ExprResult right = analyzeValueExpr(context, expr->right, rightExpextedType);
     ExprResult value = getArithmeticResult(context, operation, target, right, getArithmeticOperator(operation));
 
     return checkAssignmentValue(context, target.type, value);
@@ -953,13 +969,23 @@ ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, Semantic
     return (ExprResult){ExprTyped, getListType(context, elementType)};
 }
 
-ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr) {
+ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr, ClassMemberAccess access) {
     ExprResult list = analyzeValueExpr(context, expr->left, NULL);
 
     if (list.state != ExprTyped)
         return list;
 
     SemanticType* elementType = getListElementType(list.type);
+
+    if (list.type->type == SemanticTypeString) {
+        if (access != MemberRead) {
+            fputs("The operator '[]=' isn't defined for the type 'String'.\n", stderr);
+
+            return (ExprResult){ExprFailed, NULL};
+        }
+
+        elementType = getPrimitiveType(context->semantic, SemanticTypeString);
+    }
 
     if (elementType == NULL) {
         fputs("The operator '[]' isn't defined for the type '", stderr);
@@ -1042,7 +1068,7 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case ListLiteralType:
             return analyzeListLiteral(context, expr, expectedType);
         case AccessArrElementType:
-            return analyzeListIndex(context, expr);
+            return analyzeListIndex(context, expr, MemberRead);
         case EqType:
             return analyzeAssignable(context, expr);
         case AddAssignType:

@@ -5,11 +5,34 @@ import java.util.Objects;
 
 public class DartList extends DartObject {
     private final ArrayList<DartObject> values = new ArrayList<>();
+    private final Class<? extends DartObject> elementClass;
+    private final int elementListDepth;
 
-    public DartList() {}
+    public DartList(Class<? extends DartObject> elementClass, int elementListDepth) {
+        this.elementClass = elementClass;
+        this.elementListDepth = elementListDepth;
+    }
 
-    public DartList(ArrayList<DartObject> list) {
-        values.addAll(list);
+    public DartList(ArrayList<DartObject> list, Class<? extends DartObject> elementClass, int elementListDepth) {
+        this.elementClass = elementClass;
+        this.elementListDepth = elementListDepth;
+
+        for (DartObject value : list)
+            add(value);
+    }
+
+
+    public boolean isListOf(Class<? extends DartObject> targetClass, int targetDepth) {
+        if (elementListDepth < targetDepth)
+            return elementClass == null;
+
+        if (targetClass == null)
+            return elementListDepth == targetDepth && elementClass == null;
+
+        if (elementListDepth == targetDepth)
+            return elementClass == null || targetClass.isAssignableFrom(elementClass);
+
+        return targetClass.isAssignableFrom(DartList.class);
     }
 
 
@@ -50,6 +73,7 @@ public class DartList extends DartObject {
         if (values.size() < 1)
             throw new IllegalArgumentException("Bad state: No element");
 
+        checkElement(value);
         values.set(0, value);
     }
 
@@ -73,12 +97,14 @@ public class DartList extends DartObject {
         if (values.size() < 1)
             throw new IllegalArgumentException("Bad state: No element");
 
+        checkElement(value);
         values.set(values.size() - 1, value);
     }
 
 
 
     public void add(DartObject value) {
+        checkElement(value);
         values.add(value);
     }
 
@@ -99,7 +125,11 @@ public class DartList extends DartObject {
     //операторы
     // +
     public DartList addNewList(DartList other) {
-        DartList list = new DartList();
+        if (!other.isListOf(elementClass, elementListDepth))
+            throw new IllegalArgumentException("type '" + getTypeName(other) + "' is not a subtype of type '" + getTypeName(elementClass, elementListDepth + 1) + "' of 'other'");
+
+
+        DartList list = new DartList(elementClass, elementListDepth);
         list.values.addAll(values);
         list.values.addAll(other.values);
         return list;
@@ -117,6 +147,7 @@ public class DartList extends DartObject {
 
     // []=
     public void set(DartInt index, DartObject value) {
+        checkElement(value);
         values.set(checkIndex(index), value);
     }
 
@@ -151,6 +182,57 @@ public class DartList extends DartObject {
         return (int) value;
     }
 
+    private void checkElement(DartObject value) {
+        if (value == null)
+            return;
 
+        boolean isValid = true;
 
+        if (elementListDepth == 0)
+            isValid = elementClass != null && elementClass.isInstance(value);
+        else
+            isValid = value instanceof DartList && ((DartList)value).isListOf(elementClass, elementListDepth - 1);
+
+        if (!isValid)
+            throw new IllegalArgumentException("type '" + getTypeName(value) + "' is not a subtype of type '" + getTypeName(elementClass, elementListDepth) + "' of 'value'");
+    }
+
+    private String getTypeName(Class<? extends DartObject> type, int depth) {
+        String name;
+
+        if (type == null)
+            name = "Null";
+        else if (type == DartObject.class)
+            name = "Object";
+        else if (type == DartNum.class)
+            name = "num";
+        else if (type == DartInt.class)
+            name = "int";
+        else if (type == DartDouble.class)
+            name = "double";
+        else if (type == DartBool.class)
+            name = "bool";
+        else if (type == DartString.class)
+            name = "String";
+        else
+            name = type.getSimpleName();
+
+        for (int i = 0; i < depth; i++)
+            name = "List<" + name + ">";
+
+        return name;
+    }
+
+    private String getTypeName(DartObject value) {
+        if (value == null)
+            return "Null";
+
+        if (value instanceof DartList) {
+            DartList list = (DartList)value;
+
+            return getTypeName(list.elementClass, list.elementListDepth + 1);
+        }
+
+        return getTypeName(value.getClass(), 0);
+    }
 }
