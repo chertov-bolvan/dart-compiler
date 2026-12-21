@@ -16,6 +16,11 @@ public class DartObject {
         return new DartInt(this.hashCode());
     }
 
+    @Override
+    public String toString() {
+        return dartToString().getValue();
+    }
+
     //операторы
     // я дединсайд я мертв внутри
     public DartBool equal(DartObject other) {

@@ -879,9 +879,9 @@ ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeTy
 ExprResult analyzeTernaryOperator(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
     SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
 
-    ExprResult condition = analyzeValueExpr(context, expr->left, boolType);
-    ExprResult trueResult = analyzeValueExpr(context, expr->center, expectedType);
-    ExprResult falseResult = analyzeValueExpr(context, expr->right, expectedType);
+    ExprResult condition = analyzeExpr(context, expr->left, boolType);
+    ExprResult trueResult = analyzeExpr(context, expr->center, expectedType);
+    ExprResult falseResult = analyzeExpr(context, expr->right, expectedType);
 
     if (condition.state == ExprTyped && condition.type->type != SemanticTypeBool) {
         fputs("Conditions must have a static type of 'bool'.", stderr);
@@ -986,6 +986,32 @@ ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr) {
     return (ExprResult){ExprTyped, elementType};
 }
 //----(списки)----
+
+
+ExprResult analyzeTypeOperator(SemanticContext* context, ExprNode* expr) {
+    SemanticProgram* semantic = context->semantic;
+    SemanticType* targetType = resolveType(semantic, expr->typeNode, 0);
+
+    ExprResult operand = expr->type == AsType ? analyzeExpr(context, expr->left, NULL) : analyzeValueExpr(context, expr->left, NULL);
+
+    if (targetType == NULL || operand.state == ExprFailed)
+        return (ExprResult){ExprFailed, NULL};
+
+    if (targetType->type == SemanticTypeVoid) {
+        fputs("Expected a type name.", stderr);
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (operand.state != ExprTyped)
+        return operand;
+
+    if (expr->type == AsType)
+        return (ExprResult){ExprTyped, targetType};
+
+    return (ExprResult){ExprTyped, getPrimitiveType(semantic, SemanticTypeBool)};
+}
+
 // ----доп анализ expr----
 
 
@@ -1054,6 +1080,10 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
             return analyzeComparisonOperands(context, expr, "<=");
         case GEqType: 
             return analyzeComparisonOperands(context, expr, ">=");
+        case IsType:
+        case AsType:
+        case NIsType:
+            return analyzeTypeOperator(context, expr);
         case NotType: {
             SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
             ExprResult operand = analyzeValueExpr(context, expr->right, boolType);
