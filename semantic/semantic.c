@@ -21,6 +21,7 @@ int canUseThis(SemanticContext* context);
 ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess);
 int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result);
 int localMemberShadowsType(SemanticContext* context, const char* name);
+int checkConstExpr(SemanticContext* context, ExprNode* expr, int inConstContext);
 
 
 ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVar);
@@ -2625,6 +2626,195 @@ int checkExtendsMemberConflicts(SemanticProgram* semantic) {
 
     return success;
 }
+
+
+void printNonConstExpr(int inConstContext) {
+    if (inConstContext) {
+        fputs("Const variables must be initialized with a constant value. Try changing the initializer to be a constant expression.\n", stderr);
+    }
+    else {
+        fputs("The default value of an optional parameter must be constant.\n", stderr);
+    }
+}
+
+
+int checkConstVariable(SemanticProgram* semantic, SemanticVar* var) {
+    if (var->constCheckState == ConstChecking) {
+        fputs("The compile-time constant expression depends on itself.\n", stderr);
+
+        return 0;
+    }
+
+    if (var->constCheckState != ConstUnchecked) {
+        return var->constCheckState == ConstValid;
+    }
+
+    var->constCheckState = ConstChecking;
+
+    if (var->owner != NULL && !var->isStatic) {
+        fputs("Only static fields can be declared as const. Try declaring the field as final, or adding the keyword 'static'.\n", stderr);
+
+        var->constCheckState = ConstInvalid;
+        return 0;
+    }
+
+    if (var->varDecl->init == NULL) {
+        fprintf(stderr, "The constant '%s' must be initialized. Try adding an initialization to the declaration.\n", var->varDecl->id);
+
+        var->constCheckState = ConstInvalid;
+        return 0;
+    }
+
+    SemanticContext context = {0};
+    context.semantic = semantic;
+    context.currentClass = var->owner;
+
+    int success = checkConstExpr(&context, var->varDecl->init, 1);
+
+    var->constCheckState = success ? ConstValid : ConstInvalid;
+
+    return success;
+}
+
+
+isConstBinaryOperator(ExprNodeType type) {
+    return getArithmeticOperator(type) != NULL || type == LessType || type == GreaterType || type == LEqType || type == GEqType || type == EqEqType || type == NEqType || type == LogAndType || type == LogOrType;
+}
+
+
+int checkConstRef(SemanticContext* context, ExprNode* expr, int inConstContext) {
+    ResolvedMember member = {0};
+    SemanticVar* var;
+
+    if (expr->type == IdType) {
+        if (context->currentClass != NULL) {
+            MemberReceiver receiver = {ExprTyped, context->currentClass, ReceiverLocal};
+
+            member = findQualifiedMember(receiver, expr->id, MemberRead);
+        }
+
+        if (member.owner == NULL) {
+            var = mapGet(&context->semantic->globalVars, expr->id);
+        }
+        else {
+            var = member.field;
+        }
+    }
+    else {
+        ExprNode* left = expr->left;
+
+        if (left == NULL || left->type != IdType || left->insideParens) {
+            printNonConstExpr(inConstContext);
+            return 0;
+        }
+
+        SemanticClass* owner = findConstructorClass(context, left->id);
+
+        if (owner == NULL){
+            printNonConstExpr(inConstContext);
+            return 0;
+        }
+
+        member = findDeclMember(owner, expr->id, MemberRead);
+        var = member.field;
+    }
+
+    if (var == NULL || (var->owner != NULL && !var->isStatic)) {
+        printNonConstExpr(inConstContext);
+        return 0;
+    }
+
+    if (var->owner != NULL && isPrivateMemberName(expr->id) && var->owner != context->currentClass) {
+        return 0;
+    }
+
+    if (var->modifier != ConstModifier) {
+        printNonConstExpr(inConstContext);
+        return 0;
+    }
+
+    return checkConstVariable(context->semantic, var);
+}
+
+
+int checkConstExpr(SemanticContext* context, ExprNode* expr, int inConstContext) {
+    if (expr == NULL) {
+        printNonConstExpr(inConstContext);
+        return 0;
+    }
+
+    ExprNodeType type = expr->type;
+
+    if (type == IntType || type == DoubleType || type == BoolType || type == StringType || type == NullType) {
+        return 1;
+    }
+
+    if (type == IdType || type == AccessFieldType) {
+        return checkConstRef(context, expr, inConstContext);
+    }
+
+    if (type == ListLiteralType) {
+        if (!inConstContext) {
+            printNonConstExpr(inConstContext);
+            return 0;            
+        }
+
+        for (ExprNode* expr = expr->left; expr != NULL; expr = expr->next) {
+            if (!checkConstExpr(context, expr, 1)) {
+                return 0;
+            }
+        }
+
+        return 1;
+    }
+
+    if (type == UminusType || type == NotType) {
+        return checkConstExpr(context, expr->left, inConstContext);
+    }
+
+    if (type == TernaryOperatorType) {
+        return checkConstExpr(context, expr->left, inConstContext) && checkConstExpr(context, expr->center, inConstContext) && checkConstExpr(context, expr->right, inConstContext);
+    }
+
+    if (isConstBinaryOperator(type)) {
+        return checkConstExpr(context, expr->left, inConstContext) && checkConstExpr(context, expr->right, inConstContext);
+    }
+
+    printNonConstExpr(inConstContext);
+    return 0;   
+}
+
+
+int checkConstDeclInMap(SemanticProgram* semantic, Map* vars) {
+    int success = 1;
+
+    for (size_t i = 0; i < mapSize(&vars); i++) {
+        SemanticVar* var = mapValueAt(&vars, i);
+
+        if (var->modifier == ConstModifier && !checkConstVariable(semantic, var)) {
+            success = 0;
+        }
+    }
+
+    return success;
+}
+
+
+int checkConstDeclarations(SemanticProgram* semantic) {
+    int success = checkConstDeclInMap(semantic, &semantic->globalVars);
+
+    for (size_t i = 0; i < mapSize(&semantic->classes, i); i++) {
+        SemanticClass* owner = mapValueAt(&semantic->classes, i);
+
+        success = checkConstDeclInMap(semantic, &owner->fields) && success;
+    }
+
+    return success;
+}
+
+
+
+
 
 
 
