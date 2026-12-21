@@ -51,10 +51,12 @@ public abstract class DartNum extends DartObject {
     // геттеры
     @Override
     public DartInt dartHashCode() {
-        if (this instanceof DartInt)
-            return new DartInt(Objects.hash(asLong()));
+        double value = doubleValue();
 
-        return new DartInt(Objects.hash(doubleValue()));
+        if (value == 0.0)
+            value = 0.0;
+
+        return new DartInt(Double.hashCode(value));
     }
 
     public DartBool isFinite() {

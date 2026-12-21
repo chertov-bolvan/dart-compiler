@@ -246,7 +246,7 @@ SemanticType* getListType(SemanticContext* context, SemanticType* elementType);
 SemanticType* getListElementType(SemanticType* type);
 
 ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, SemanticType* expectedType);
-ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr);
+ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr, ClassMemberAccess access);
 //----(списки)----
 
 ExprResult analyzeTypeOperator(SemanticContext* context, ExprNode* expr);
