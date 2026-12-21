@@ -249,6 +249,8 @@ ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, Semantic
 ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr);
 //----(списки)----
 
+ExprResult analyzeTypeOperator(SemanticContext* context, ExprNode* expr);
+
 // ----доп анализ expr----
 
 
