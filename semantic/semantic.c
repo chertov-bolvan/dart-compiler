@@ -3822,6 +3822,30 @@ int addParametersToScope(SemanticContext* context, SemanticFunc* func) {
 
 
 // ----анализ stmt----
+int prepareForInLocals(SemanticContext* context, ForInVarNode* var, SemanticType* listType) {
+    if (context->currentFunc == NULL)
+        return 1;
+
+    LocalDeclaration* listLocal = calloc(1, sizeof(LocalDeclaration));
+    LocalDeclaration* indexLocal = calloc(1, sizeof(LocalDeclaration));
+
+    listLocal->name = "forInList";
+    listLocal->type = listType;
+    listLocal->isDeclared = 1;
+
+    indexLocal->name = "forInIndex";
+    indexLocal->type = getPrimitiveType(context->semantic, SemanticTypeInt);
+    indexLocal->isDeclared = 1;
+
+    arrput(context->currentFunc->locals, listLocal);
+    arrput(context->currentFunc->locals, indexLocal);
+
+    var->listLocal = listLocal;
+    var->indexLocal = indexLocal;
+
+    return 1;
+}
+
 
 int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl) {
     if (!predictLocalVars(context, decl))
@@ -3973,6 +3997,8 @@ int analyzeLoopBody(SemanticContext* context, StmtNode* body) {
 int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
     ForInVarNode* var = stmt->forInVar;
     var->local = NULL;
+    var->listLocal = NULL;
+    var->indexLocal = NULL;
 
     int existing = var->varType == ExistingVarType;
     SemanticType* targetType = NULL;
@@ -4022,6 +4048,9 @@ int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
 
         return 0;
     }
+
+    if (!prepareForInLocals(context, var, source.type))
+        return 0;
 
     if (existing)
         return analyzeLoopBody(context, stmt->body);

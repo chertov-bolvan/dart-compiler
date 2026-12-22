@@ -83,7 +83,10 @@ typedef struct ForInVarNode {
   char* id;
 
   VarDeclModifier modifier;
+
   struct LocalDeclaration* local;
+  struct LocalDeclaration* listLocal;
+  struct LocalDeclaration* indexLocal;
 } ForInVarNode;
 
 

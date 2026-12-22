@@ -288,6 +288,7 @@ int addParametersToScope(SemanticContext* context, SemanticFunc* func);
 
 
 // ----анализ stmt----
+int prepareForInLocals(SemanticContext* context, ForInVarNode* var, SemanticType* listType);
 
 int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl);
 int analizeReturn(SemanticContext* context, ExprNode* expr);
