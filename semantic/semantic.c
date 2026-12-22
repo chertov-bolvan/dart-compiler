@@ -787,6 +787,11 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 
 //----(присваивание)----
 ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, ClassMemberAccess access) {
+    if (target->insideParens && (access == MemberUpdate || target->type != IdType)) {
+        fputs("Can't assign to a parenthesized expression.\n", stderr);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
     if (target->type == AccessFieldType) {
         return analyzeMemberAccess(context, target, access);
     }
