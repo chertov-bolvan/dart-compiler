@@ -106,6 +106,13 @@ typedef struct SemanticType {
 } SemanticType;
 
 
+typedef struct SemanticCall {
+    struct SemanticFunc* target;
+    struct ArgNode** argsByParam;
+    struct SemanticCall* next;
+} SemanticCall;
+
+
 typedef struct SemanticProgram {
     struct ProgramNode* program;
 
@@ -118,6 +125,8 @@ typedef struct SemanticProgram {
     Map baseFunctions;
 
     struct SemanticType* semanticTypes;
+
+    struct SemanticCall* calls;
 } SemanticProgram;
 
 
@@ -199,6 +208,8 @@ typedef struct SemanticFunc {
     const char* jvmDescriptor;
 
     int returnsListElement;
+
+    struct SemanticCall* superCall;
 } SemanticFunc;
 
 
