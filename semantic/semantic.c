@@ -514,13 +514,13 @@ int resolveGlobalVarTypes(SemanticProgram* semantic) {
                 
                 if (varType == NULL) {
                     success = 0;
-                    continue;
                 }
 
                 for (VarDeclaratorNode* varDeclarator = varDecl->declarators; varDeclarator != NULL; varDeclarator = varDeclarator->next) {
                     SemanticVar* semanticVar = mapGet(&semantic->globalVars, varDeclarator->id);
 
                     semanticVar->type = varType;
+                    semanticVar->typeState = varType != NULL ? VarTypeResolved : VarTypeFailed;
                 }
             }
             
@@ -1263,6 +1263,12 @@ ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVa
             break;
     }
 
+    if (semanticVar->varDecl->init == NULL) {
+        semanticVar->typeState = VarTypeFailed;
+
+        return (ExprResult){ExprFailed, NULL};
+    }
+
     semanticVar->typeState = VarTypeResolving;
 
     TypeStep* newStep = calloc(1, sizeof(TypeStep));
@@ -1341,12 +1347,13 @@ ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
         return resolveVariableType(context, semanticVar);
     }
 
-    if (topLevelNameTaken(semantic, id) || mapGet(&semantic->baseClasses, id) != NULL) {
-        return (ExprResult){ExprDeferred, NULL};
+    if (mapGet(&semantic->functions, id) != NULL || mapGet(&semantic->baseFunctions, id) != NULL) {
+        fputs("Functions can't be used as values.\n", stderr);
+        return (ExprResult){ExprFailed, NULL};
     }
 
-    if (mapGet(&semantic->baseFunctions, id) != NULL) {
-        fputs("Functions can't be used as values.\n", stderr);
+    if (mapGet(&semantic->classes, id) != NULL || mapGet(&semantic->baseClasses, id) != NULL) {
+        fputs("Classes can't be used as values.\n", stderr);
         return (ExprResult){ExprFailed, NULL};
     }
 
@@ -1811,6 +1818,21 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
 
 
 int checkVariableInitializer(SemanticContext* context, SemanticVar* semanticVar) {
+    if (semanticVar->varDecl->init == NULL) {
+        if (semanticVar->modifier == FinalModifier) {
+            fprintf(stderr, "The final variable '%s' must be initialized. Try initializing the variable.\n", semanticVar->varDecl->id);
+
+            return 0;
+        }
+
+        if (semanticVar->modifier == ConstModifier) {
+            return 0;
+        }
+
+        return semanticVar->type != NULL;
+    }
+    
+    
     ExprResult value;
 
     if (semanticVar->declType == NULL) {
@@ -1820,16 +1842,18 @@ int checkVariableInitializer(SemanticContext* context, SemanticVar* semanticVar)
         if (semanticVar->type == NULL) {
             return 0;
         }
-    
-        if (semanticVar->varDecl->init == NULL) {
-            return 1;
-        }
 
-        value = analyzeVariableInitializer(context->semantic, semanticVar, semanticVar->type, context->typeStep);
+        value = analyzeVariableInitializer(context->semantic, semanticVar, semanticVar->type, context->typeStep);       
     }
 
-    if (value.state != ExprTyped) {
-        return value.state != ExprFailed;
+    if (value.state == ExprDeferred) {
+        fprintf(stderr, "Error: ExprDeferred; Func: checkVariableInitializer; Var: '%s'.\n", semanticVar->varDecl->id);
+
+        return 0;
+    }
+
+    if (value.state == ExprFailed) {
+         return 0;
     }
 
     if (semanticVar->declType == NULL || checkAssignable(context, value.type, semanticVar->type) != ExprFailed) {
@@ -2196,12 +2220,7 @@ int checkFieldInitializers(SemanticContext* context) {
         for (size_t j = 0; j < mapSize(&semanticClass->fields); j++) {
             SemanticVar* field = mapValueAt(&semanticClass->fields, j);
 
-            if (field->modifier == FinalModifier && field->varDecl->init == NULL) {
-                fprintf(stderr, "The final variable '%s' must be initialized.\n", field->varDecl->id);
-
-                success = 0;
-            }
-            else if (!checkVariableInitializer(context, field)) {
+            if (!checkVariableInitializer(context, field)) {
                 success = 0;
             }
         }
@@ -2478,7 +2497,7 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
         fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
     }
     else {
-        fputs("dodelat'", stderr); //не забыть сделать ошибку
+        fputs("Methods can't be used as values.\n", stderr);
     }
 
     return (ExprResult){ExprFailed, NULL};
