@@ -197,15 +197,21 @@ struct LocalScope {
 struct LocalDeclaration {
     SemanticType* type;
     VarDeclModifier modifer;
+
+    VarDeclaratorNode* declarator;
+    int isDeclared;
 };
 
 
 void enterScope(SemanticContext* context, LocalScope* scope);
 void leaveScope(SemanticContext* context);
+int checkLocalDeclared(LocalDeclaration* local, char* id);
 
 LocalDeclaration* findLocal(SemanticContext* context, char* id);
+LocalDeclaration* registerLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier);
 
 int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier);
+int predictLocalVars(SemanticContext* context, VarDeclNode* decl);
 int addParametersToScope(SemanticContext* context, SemanticFunc* func);
 
 // ----область видимости----
