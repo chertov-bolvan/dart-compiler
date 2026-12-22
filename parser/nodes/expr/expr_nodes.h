@@ -5,6 +5,9 @@
 #include "../type/type_nodes.h"
 #include "../global_id.h"
 
+
+struct LocalDeclaration;
+
 typedef struct ArgNode {
     int nodeId;
     size_t paramIndex;
@@ -60,6 +63,7 @@ typedef struct ExprNode {
     struct ExprNode* next;
 
     struct SemanticCall* semanticCall;
+    struct LocalDeclaration* local;
 } ExprNode;
 
 

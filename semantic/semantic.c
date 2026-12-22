@@ -7,7 +7,7 @@
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 
 ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType);
-ExprResult analyzeIdentifier(SemanticContext* context, const char* id);
+ExprResult analyzeIdentifier(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr);
 ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr);
 // SemanticVar* findInitializerField(SemanticContext* context, const char* name);
@@ -809,6 +809,8 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 
 //----(присваивание)----
 ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, ClassMemberAccess access) {
+    target->local = NULL;
+
     if (target->insideParens && (access == MemberUpdate || target->type != IdType)) {
         fputs("Can't assign to a parenthesized expression.\n", stderr);
         return (ExprResult){ExprFailed, NULL};
@@ -857,8 +859,13 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, C
         return (ExprResult){ExprFailed, NULL};
     }
 
-    if (local != NULL)
-        return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
+    if (local != NULL) {
+        if (local->type == NULL)
+            return (ExprResult){ExprFailed, NULL};
+
+        target->local = local;
+        return (ExprResult){ExprTyped, local->type};
+    }
 
     return resolveVariableType(context, global);
 }
@@ -1186,7 +1193,7 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
         case TernaryOperatorType:
             return analyzeTernaryOperator(context, expr, expectedType);
         case IdType:
-            return analyzeIdentifier(context, expr->id);
+            return analyzeIdentifier(context, expr);
         case FuncType:
             return analyzeFuncCall(context, expr);
         case NewClassType:
@@ -1337,14 +1344,22 @@ SemanticVar* findExtendsStaticField(SemanticClass* owner, const char* name) {
 }
 
 
-ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
+ExprResult analyzeIdentifier(SemanticContext* context, ExprNode* expr) {
+    char* id = expr->id;
+    expr->local = NULL;
+
     LocalDeclaration* local = findLocal(context, id);
 
     if (!checkLocalDeclared(local, id))
         return (ExprResult){ExprFailed, NULL};
 
-    if (local != NULL)
-        return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
+    if (local != NULL) {
+        if (local->type == NULL)
+            return (ExprResult){ExprFailed, NULL};
+
+        expr->local = local;
+        return (ExprResult){ExprTyped, local->type};
+    }
 
     ExprResult member;
     if (tryAnalyzeLocalMember(context, id, NULL, MemberRead, &member, NULL)) {
@@ -3735,6 +3750,7 @@ int predictLocalVars(SemanticContext* context, VarDeclNode* decl) {
             return 0;
 
         local->declarator = var;
+        var->local = local;
     }
 
     return 1;
@@ -3919,6 +3935,8 @@ int analyzeLoopBody(SemanticContext* context, StmtNode* body) {
 
 int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
     ForInVarNode* var = stmt->forInVar;
+    var->local = NULL;
+
     int existing = var->varType == ExistingVarType;
     SemanticType* targetType = NULL;
 
@@ -3933,6 +3951,7 @@ int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
             return 0;
 
         targetType = result.type;
+        var->local = target.local;
     }
     else if (var->type != NULL) {
         targetType = resolveScopedType(context, var->type, 0);
@@ -3979,6 +3998,7 @@ int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
     if (success) {
         LocalDeclaration* local = findLocal(context, var->id);
         local->forInVar = var;
+        var->local = local;
 
         success = analyzeLoopBody(context, stmt->body);
     }

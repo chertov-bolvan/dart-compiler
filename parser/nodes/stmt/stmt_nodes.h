@@ -6,6 +6,8 @@
 #include "../expr/expr_nodes.h"
 #include "../global_id.h"
 
+struct LocalDeclaration;
+
 typedef enum StmtNodeType {
   VarDeclType, ExprType, EmptyType, 
   ForType, ForInType, WhileType, DoWhileType, IfType, 
@@ -30,6 +32,7 @@ typedef struct StmtNode {
   struct ExprNode* forUpd;
 
   struct ForInVarNode* forInVar;
+  struct LocalDeclaration* local;
 
   struct StmtNode* body;
   struct StmtNode* next;
@@ -46,6 +49,7 @@ typedef struct VarDeclaratorNode {
   
   struct VarDeclaratorNode* next;
 
+  struct LocalDeclaration* local;
 } VarDeclaratorNode;
 
 
@@ -80,6 +84,7 @@ typedef struct ForInVarNode {
   char* id;
 
   VarDeclModifier modifier;
+  struct LocalDeclaration* local;
 } ForInVarNode;
 
 
