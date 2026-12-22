@@ -127,6 +127,9 @@ typedef struct SemanticProgram {
     struct SemanticType* semanticTypes;
 
     struct SemanticCall* calls;
+
+    struct SemanticClass* mainClass;
+    struct SemanticFunc* mainFunc;
 } SemanticProgram;
 
 
@@ -172,6 +175,7 @@ typedef struct SemanticVar {
     ConstCheckState constCheckState;
 
     const char* jvmDescriptor;
+    const char* jvmOwnerName;
 } SemanticVar;
 
 
@@ -392,6 +396,7 @@ int equalsJC(JvmConstant constant1, JvmConstant constant2);
 int octavia_stage1(SemanticProgram* semantic);
 int octavia_stage2(SemanticProgram* semantic);
 int octavia_stage3(SemanticProgram* semantic);
+int octavia_stage4(SemanticProgram* semantic);
 
 void octavia_stock(SemanticProgram* semantic);
 
