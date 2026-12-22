@@ -1310,6 +1310,11 @@ ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
         return (ExprResult){ExprDeferred, NULL};
     }
 
+    if (mapGet(&semantic->baseFunctions, id) != NULL) {
+        fputs("Functions can't be used as values.\n", stderr);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
     SemanticVar* field = findExtendsStaticField(context->currentClass, id);
 
     if (field != NULL) {
@@ -1483,7 +1488,22 @@ int checkMethodOverrides(SemanticProgram* semantic) {
 }
 
 
-ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgNode* arguments) {
+SemanticType* getMemberValueType(SemanticType* declType, int inListElement, SemanticType* receiverType) {
+    if (!inListElement) {
+        return declType;
+    }
+
+    SemanticType* elementType = getListElementType(receiverType);
+
+    if (elementType == NULL) {
+        fputs("Error, function: getMemberValueType", stderr);
+    }
+
+    return elementType;
+}
+
+
+ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgNode* arguments, SemanticType* receiverType) {
     Map* parameters = &target->parameters;
 
     size_t paramsCount = mapSize(parameters);
@@ -1543,7 +1563,11 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
         SemanticType* expectedType = NULL;
         if (slot < paramsCount && slot != -1) {
             SemanticParam* semanticParam = mapValueAt(parameters, slot);
-            expectedType = semanticParam->type;
+            expectedType = getMemberValueType(semanticParam->type, semanticParam->isListElement, receiverType);
+
+            if (expectedType == NULL && semanticParam->isListElement) {
+                state = ExprFailed;
+            }
 
             if (argsByParam[slot] != NULL) {
                 fprintf(stderr, "The argument for the named parameter '%s' was already specified. Try removing one of the named arguments, or correcting one of the names to reference a different named parameter.\n", semanticParam->paramNode->id);
@@ -1657,7 +1681,7 @@ ExprResult analyzeConstructorCall(SemanticContext* context, SemanticClass* seman
         return (ExprResult){ExprFailed, NULL};
     }
 
-    ExprState state = bindCallArguments(context, target, arguments);
+    ExprState state = bindCallArguments(context, target, arguments, NULL);
     if (state != ExprTyped) {
         return (ExprResult){state, NULL};
     }
@@ -1722,16 +1746,21 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
 
         }
 
-        fprintf(stderr, "The function '%s' isn't defined. Try importing the library that defines '%s', correcting the name to the name of an existing function, or defining a function named '%s'.\n", expr->id, expr->id, expr->id);
+        target = mapGet(&semantic->baseFunctions, expr->id);
 
-        return (ExprResult){ExprFailed, NULL};
+        if (target == NULL) {
+            fprintf(stderr, "The function '%s' isn't defined. Try importing the library that defines '%s', correcting the name to the name of an existing function, or defining a function named '%s'.\n", expr->id, expr->id, expr->id);
+    
+            return (ExprResult){ExprFailed, NULL};
+        }
+
     }
 
     if (!target->signatureValid) {
         return (ExprResult){ExprFailed, NULL};
     }
 
-    ExprState state = bindCallArguments(context, target, expr->args);
+    ExprState state = bindCallArguments(context, target, expr->args, NULL);
 
     return (ExprResult){state, state == ExprTyped ? target->returnType : NULL};
 }
@@ -1874,9 +1903,9 @@ int checkSelectedClassMethods(SemanticClass* semanticClass) {
     Map implementedMethods = {0};
     int collectRequirements = 1;
 
-    for (SemanticClass* current = semanticClass; current != NULL && current->classDecl != NULL; current = current->parent) {
+    for (SemanticClass* current = semanticClass; current != NULL; current = current->parent) {
 
-        if (current != semanticClass && current->classDecl->classModifier != AbstractClassModifier) {
+        if (current != semanticClass && (current->classDecl == NULL || current->classDecl->classModifier != AbstractClassModifier)) {
             collectRequirements = 0;
         }
 
@@ -1887,7 +1916,7 @@ int checkSelectedClassMethods(SemanticClass* semanticClass) {
                 continue;
             }
 
-            if (method->func->body != NULL) {
+            if (method->func == NULL || method->func->body != NULL) {
                 mapInsert(&implementedMethods, method->name, method);
             }
             else if (collectRequirements) {
@@ -2061,7 +2090,7 @@ int checkSuperConstructor(SemanticProgram* semantic, SemanticFunc* constructor) 
 
     int success = addParametersToScope(context, constructor);
     if (success) {
-        success = bindCallArguments(context, target, call->arguments) != ExprFailed;
+        success = bindCallArguments(context, target, call->arguments, NULL) != ExprFailed;
     }
 
     leaveScope(context);
@@ -2177,7 +2206,7 @@ MemberReceiver resolveMemberReceiver(SemanticContext* context, ExprNode* expr) {
 
     SemanticClass* owner = value.state == ExprTyped ? value.type->semanticClass : NULL;
 
-    return (MemberReceiver){value.state, owner, ReceiverInstance};
+    return (MemberReceiver){value.state, owner, ReceiverInstance, value.type};
 }
 
 
@@ -2361,7 +2390,11 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
         }
 
         SemanticParam* param = mapValueAt(&setter->parameters, 0);
-        return (ExprResult){ExprTyped, param->type};
+
+        SemanticType* valueType = getMemberValueType(param->type, param->isListElement, left.valueType);
+
+        ExprState state = valueType != NULL ? ExprTyped : ExprFailed;
+        return (ExprResult){state, valueType};
     }
 
     if (access == MemberRead && member.field != NULL) {
@@ -2371,8 +2404,14 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
     SemanticFunc* func = member.function;
 
     if (access == MemberRead && func->type == SemanticGetter) {
-        ExprState state = func->signatureValid ? ExprTyped : ExprFailed;
-        return (ExprResult){state, func->returnType};
+        if (!func->signatureValid) {
+            return (ExprResult){ExprFailed, NULL};
+        }
+
+        SemanticType* resultType = getMemberValueType(func->returnType, func->returnsListElement, left.valueType);
+
+        ExprState state = resultType != NULL ? ExprTyped : ExprFailed;
+        return (ExprResult){state, resultType};
     }
 
     if (access == MemberCall && func != NULL && func->type == SemanticMethod) {
@@ -2380,10 +2419,15 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
             return (ExprResult){ExprFailed, NULL};
         }
 
-        ExprState state = bindCallArguments(context, func, args);
-        SemanticType* type = state == ExprTyped ? func->returnType : NULL;
+        ExprState state = bindCallArguments(context, func, args, left.valueType);
+        if (state != ExprTyped) {
+            return (ExprResult){state, NULL};
+        }
 
-        return (ExprResult){state, type};
+        SemanticType* resultType = getMemberValueType(func->returnType, func->returnsListElement, left.valueType);
+
+        ExprState resultState = resultType != NULL ? ExprTyped : ExprFailed;
+        return (ExprResult){resultState, resultType};
     }
 
     if (access == MemberCall) {
@@ -3006,6 +3050,426 @@ int registerBaseClass(SemanticProgram* semantic) {
 }
 
 
+int registerBaseFunc(SemanticProgram* semantic, BaseFuncSpec* spec) {
+    Map* functions;
+
+    switch (spec->funcType) {
+        case SemanticFunction:
+            functions = &semantic->baseFunctions;
+            break;
+        case SemanticMethod:
+            functions = &spec->owner->methods;
+            break;
+        case SemanticGetter:
+            functions = &spec->owner->getters;
+            break;
+        case SemanticSetter:
+            functions = &spec->owner->setters;
+            break;
+        default:
+            return 0;
+    }
+
+    SemanticFunc* func = calloc(1, sizeof(SemanticFunc));
+
+    if (func == NULL) {
+        return 0;
+    }
+
+    func->owner = spec->owner;
+    func->type = spec->funcType;
+    func->name = spec->name;
+    func->returnType = spec->returnType;
+    func->isStatic = spec->funcType == SemanticFunction;
+    func->returnsListElement = spec->returnsListElement;
+
+    func->jvmName = spec->jvmName != NULL ? spec->jvmName : spec->name;
+    func->jvmOwnerName = spec->jvmOwnerName != NULL ? spec->jvmOwnerName : spec->owner->classJvmName;
+    func->jvmDescriptor = spec->jvmDescriptor;
+
+    for (size_t i = 0; i < sizeof(spec->params) / sizeof(spec->params[0]); i++) {
+        BaseParamSpec* paramSpec = &spec->params[i];
+
+        if (paramSpec->name == NULL) {
+            break;
+        }
+
+        SemanticParam* param = calloc(1, sizeof(SemanticParam));
+
+        if (param == NULL) {
+            return 0;
+        }
+
+        param->paramNode = createParam(NULL, paramSpec->name, paramSpec->paramType, paramSpec->defaultValue);
+
+        param->type = paramSpec->type;
+        param->isListElement = paramSpec->isListElement;
+
+        if (!mapInsert(&func->parameters, paramSpec->name, param)) {
+            return 0;
+        }
+    }
+
+    func->signatureValid = 1;
+
+    return mapInsert(functions, func->name, func);
+}
+
+
+int registerBaseDoubleFields(SemanticProgram* semantic) {
+    SemanticClass* owner = mapGet(&semantic->baseClasses, "double");
+
+    SemanticType* type = getPrimitiveType(semantic, SemanticTypeDouble);
+
+    char* names[] = {"infinity", "negativeInfinity", "maxFinite", "minPositive", "nan"};
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        SemanticVar* var = calloc(1, sizeof(SemanticVar));
+
+        if (var == NULL) {
+            return 0;
+        }
+
+        var->varDecl = createVarDeclarator(names[i], NULL);
+        var->owner = owner;
+        var->isStatic = 1;
+        var->modifier = ConstModifier;
+
+        var->type = type;
+        var->typeState = VarTypeResolved;
+
+        var->constCheckState = ConstValid;
+
+        var->jvmDescriptor = "D";
+
+        if (!mapInsert(&owner->fields, names[i], var)) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
+int registerBaseMembers(SemanticProgram* semantic) {
+    SemanticClass* objectClass = mapGet(&semantic->baseClasses, "Object");
+    SemanticClass* numClass = mapGet(&semantic->baseClasses, "num");
+    SemanticClass* intClass = mapGet(&semantic->baseClasses, "int");
+    SemanticClass* doubleClass = mapGet(&semantic->baseClasses, "double");
+    SemanticClass* stringClass = mapGet(&semantic->baseClasses, "String");
+    SemanticClass* listClass = mapGet(&semantic->baseClasses, "List");
+
+    SemanticType* objectType = getSemanticType(semantic, SemanticTypeClass, objectClass, NULL);
+    SemanticType* numType = getSemanticType(semantic, SemanticTypeClass, numClass, NULL);
+    SemanticType* intType = getPrimitiveType(semantic, SemanticTypeInt);
+    SemanticType* doubleType = getPrimitiveType(semantic, SemanticTypeDouble);
+    SemanticType* boolType = getPrimitiveType(semantic, SemanticTypeBool);
+    SemanticType* stringType = getPrimitiveType(semantic, SemanticTypeString);
+    SemanticType* voidType = getSemanticType(semantic, SemanticTypeVoid, NULL, NULL);
+
+    BaseFuncSpec functions[] = {
+        {
+            .owner = NULL,
+            .funcType = SemanticFunction,
+            .name = "print",
+            .returnType = voidType,
+            .jvmOwnerName = "dart_objects/DartConsoleIO",
+            .params = {{.name = "object", .type = objectType, .paramType = RequiredPositionalType}}
+        },
+
+
+        {
+            .owner = objectClass,
+            .funcType = SemanticMethod,
+            .name = "toString",
+            .returnType = stringType,
+            .jvmName = "dartToString"
+        },
+
+        {
+            .owner = objectClass,
+            .funcType = SemanticGetter,
+            .name = "hashCode",
+            .returnType = intType,
+            .jvmName = "dartHashCode"
+        },
+
+
+        {
+            .owner = numClass,
+            .funcType = SemanticMethod,
+            .name = "toInt",
+            .returnType = intType
+        },
+
+        {
+            .owner = numClass,
+            .funcType = SemanticMethod,
+            .name = "toDouble",
+            .returnType = doubleType
+        },
+
+        {
+            .owner = numClass,
+            .funcType = SemanticMethod,
+            .name = "abs",
+            .returnType = numType
+        },
+
+        {
+            .owner = numClass,
+            .funcType = SemanticMethod,
+            .name = "compareTo",
+            .returnType = intType,
+            .params = {{.name = "other", .type = numType, .paramType = RequiredPositionalType}}
+        },
+
+        {
+            .owner = numClass,
+            .funcType = SemanticGetter,
+            .name = "isFinite",
+            .returnType = boolType
+        },
+
+        {
+            .owner = numClass,
+            .funcType = SemanticGetter,
+            .name = "isInfinite",
+            .returnType = boolType
+        },
+
+        {
+            .owner = numClass,
+            .funcType = SemanticGetter,
+            .name = "isNaN",
+            .returnType = boolType
+        },
+
+        {
+            .owner = numClass,
+            .funcType = SemanticGetter,
+            .name = "isNegative",
+            .returnType = boolType
+        },
+
+
+        {
+            .owner = intClass,
+            .funcType = SemanticMethod,
+            .name = "abs",
+            .returnType = intType,
+            .jvmOwnerName = "dart_objects/DartNum",
+            .jvmDescriptor = "()Ldart_objects/DartNum;"
+        },
+
+        {
+            .owner = doubleClass,
+            .funcType = SemanticMethod,
+            .name = "abs",
+            .returnType = doubleType,
+            .jvmOwnerName = "dart_objects/DartNum",
+            .jvmDescriptor = "()Ldart_objects/DartNum;"
+        },
+
+
+        {
+            .owner = intClass,
+            .funcType = SemanticGetter,
+            .name = "isEven",
+            .returnType = boolType
+        },
+
+        {
+            .owner = intClass,
+            .funcType = SemanticGetter,
+            .name = "isOdd",
+            .returnType = boolType
+        },
+
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticGetter,
+            .name = "length",
+            .returnType = intType
+        },
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticGetter,
+            .name = "isEmpty",
+            .returnType = boolType
+        },
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticGetter,
+            .name = "isNotEmpty",
+            .returnType = boolType
+        },
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticMethod,
+            .name = "indexOf",
+            .returnType = intType,
+            .params = {
+                {.name = "pattern", .type = stringType, .paramType = RequiredPositionalType},
+                {.name = "start", .type = intType, .paramType = OptionalPositionType, .defaultValue = createIntExpr(0)}
+            }
+        },
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticMethod,
+            .name = "lastIndexOf",
+            .returnType = intType,
+            .params = {
+                {.name = "pattern", .type = stringType, .paramType = RequiredPositionalType},
+                {.name = "start", .type = intType, .paramType = OptionalPositionType}
+            }
+        },
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticMethod,
+            .name = "replaceAll",
+            .returnType = stringType,
+            .params = {
+                {.name = "from", .type = stringType, .paramType = RequiredPositionalType},
+                {.name = "replace", .type = stringType, .paramType = RequiredPositionalType}
+            }
+        },
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticMethod,
+            .name = "toLowerCase",
+            .returnType = stringType
+        },
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticMethod,
+            .name = "toUpperCase",
+            .returnType = stringType
+        },
+
+        {
+            .owner = stringClass,
+            .funcType = SemanticMethod,
+            .name = "trim",
+            .returnType = stringType
+        },
+
+
+        {
+            .owner = listClass,
+            .funcType = SemanticGetter,
+            .name = "length",
+            .returnType = intType
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticSetter,
+            .name = "length",
+            .returnType = voidType,
+            .jvmName = "setLength",
+            .params = {{.name = "value", .type = intType, .paramType = RequiredPositionalType}}
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticGetter,
+            .name = "isEmpty",
+            .returnType = boolType
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticGetter,
+            .name = "isNotEmpty",
+            .returnType = boolType
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticGetter,
+            .name = "first",
+            .returnType = objectType,
+            .returnsListElement = 1
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticGetter,
+            .name = "last",
+            .returnType = objectType,
+            .returnsListElement = 1
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticSetter,
+            .name = "first",
+            .returnType = voidType,
+            .jvmName = "setFirst",
+            .params = {{.name = "value", .type = objectType, .paramType = RequiredPositionalType, .isListElement = 1}}
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticSetter,
+            .name = "last",
+            .returnType = voidType,
+            .jvmName = "setLast",
+            .params = {{.name = "value", .type = objectType, .paramType = RequiredPositionalType, .isListElement = 1}}
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticMethod,
+            .name = "add",
+            .returnType = voidType,
+            .params = {{.name = "value", .type = objectType, .paramType = RequiredPositionalType, .isListElement = 1}}
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticMethod,
+            .name = "clear",
+            .returnType = voidType
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticMethod,
+            .name = "removeAt",
+            .returnType = objectType,
+            .returnsListElement = 1,
+            .params = {{.name = "index", .type = intType, .paramType = RequiredPositionalType}}
+        },
+
+        {
+            .owner = listClass,
+            .funcType = SemanticMethod,
+            .name = "removeLast",
+            .returnType = objectType,
+            .returnsListElement = 1
+        }
+    };
+
+    for (size_t i = 0; i < sizeof(functions) / sizeof(functions[0]); i++) {
+        if (!registerBaseFunc(semantic, &functions[i])) {
+            return 0;
+        } 
+    }
+
+    return registerBaseDoubleFields(semantic);
+}
+
+
 char* getDescriptor(SemanticType* type) {
     if (type == NULL)
         return NULL;
@@ -3446,7 +3910,7 @@ class A {
 // ЭТАПЫ
 
 int octavia_stage1(SemanticProgram* semantic) {
-    if (!registerBaseClass(semantic))
+    if (!registerBaseClass(semantic) || !registerBaseMembers(semantic))
         return 0;
 
     int success = 1;

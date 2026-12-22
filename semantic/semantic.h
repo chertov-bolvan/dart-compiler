@@ -53,6 +53,8 @@ typedef struct MemberReceiver {
     ExprState state;
     struct SemanticClass* owner;
     MemberReceiverType type;
+
+    struct SemanticType* valueType;
 } MemberReceiver;
 
 
@@ -113,6 +115,8 @@ typedef struct SemanticProgram {
     Map functions;
     Map globalVars;
 
+    Map baseFunctions;
+
     struct SemanticType* semanticTypes;
 } SemanticProgram;
 
@@ -157,12 +161,16 @@ typedef struct SemanticVar {
     VarTypeState typeState;
 
     ConstCheckState constCheckState;
+
+    const char* jvmDescriptor;
 } SemanticVar;
 
 
 typedef struct SemanticParam {
     const ParamNode* paramNode;
     struct SemanticType* type;
+
+    int isListElement;
 } SemanticParam;
 
 
@@ -185,7 +193,43 @@ typedef struct SemanticFunc {
 
     Map parameters;
     int signatureValid;
+
+    const char* jvmName;
+    const char* jvmOwnerName;
+    const char* jvmDescriptor;
+
+    int returnsListElement;
 } SemanticFunc;
+
+
+typedef struct BaseParamSpec {
+    char* name;
+
+    SemanticType* type;
+    ParamType paramType;
+
+    ExprNode* defaultValue;
+
+    int isListElement;
+} BaseParamSpec;
+
+
+typedef struct BaseFuncSpec {
+    SemanticClass* owner;
+    const char* name;
+    
+    SemanticFuncType funcType;
+    SemanticType* returnType;
+
+    const char* jvmName;
+    const char* jvmOwnerName;
+    const char* jvmDescriptor;
+
+    int returnsListElement;
+
+    BaseParamSpec params[2];
+} BaseFuncSpec;
+
 
 
 // ----область видимости----
