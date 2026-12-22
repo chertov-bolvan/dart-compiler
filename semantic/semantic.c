@@ -1347,13 +1347,18 @@ ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
         return resolveVariableType(context, semanticVar);
     }
 
-    if (mapGet(&semantic->functions, id) != NULL || mapGet(&semantic->baseFunctions, id) != NULL) {
+    if (mapGet(&semantic->functions, id) != NULL) {
         fputs("Functions can't be used as values.\n", stderr);
         return (ExprResult){ExprFailed, NULL};
     }
 
     if (mapGet(&semantic->classes, id) != NULL || mapGet(&semantic->baseClasses, id) != NULL) {
         fputs("Classes can't be used as values.\n", stderr);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
+    if (mapGet(&semantic->baseFunctions, id) != NULL) {
+        fputs("Functions can't be used as values.\n", stderr);
         return (ExprResult){ExprFailed, NULL};
     }
 
