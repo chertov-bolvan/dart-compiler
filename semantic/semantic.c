@@ -4159,6 +4159,7 @@ int assignLocalSlots(SemanticFunc* func) {
     for (int i = 0; i < count; i++)
         func->locals[i]->jvmSlot = (uint16_t)(firstSlot + i);
 
+    func->maxLocals = (uint16_t)(firstSlot + count);
     return 1;
 }
 

@@ -208,6 +208,7 @@ typedef struct SemanticFunc {
 
     Map parameters;
     LocalDeclaration** locals;
+    uint16_t maxLocals;
     int signatureValid;
 
     const char* jvmName;

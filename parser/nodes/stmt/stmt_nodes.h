@@ -32,7 +32,6 @@ typedef struct StmtNode {
   struct ExprNode* forUpd;
 
   struct ForInVarNode* forInVar;
-  struct LocalDeclaration* local;
 
   struct StmtNode* body;
   struct StmtNode* next;

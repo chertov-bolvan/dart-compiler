@@ -88,23 +88,10 @@ void compileMethodBody(FILE* file, SemanticFunc* semanticFunc) {
     Bytes code = {0};
     buildMethodBody(&code, semanticFunc);
 
-    ParamNode* param;
-    if (semanticFunc->type == SemanticConstructor)
-        param = semanticFunc->constructor->parameters;
-    else
-        param = semanticFunc->func->parameters;
-
-    // потом еще добавлять локальные переменные
-    uint32_t maxLocals = semanticFunc->isStatic ? 0 : 1;
-    while(param != NULL) {
-        maxLocals++;
-        param = param->next;
-    }
-
     Bytes attribute = {0};
 
     appendTwoByte_B(&attribute, 1000);
-    appendTwoByte_B(&attribute, maxLocals);
+    appendTwoByte_B(&attribute, semanticFunc->maxLocals);
     appendFourByte_B(&attribute, (uint32_t)size_B(code));
     append_B(&attribute, &code);
     appendTwoByte_B(&attribute, 0);
