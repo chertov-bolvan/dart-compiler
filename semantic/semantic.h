@@ -179,6 +179,8 @@ typedef struct SemanticParam {
     const ParamNode* paramNode;
     struct SemanticType* type;
 
+    LocalDeclaration* local;
+
     int isListElement;
 } SemanticParam;
 
@@ -201,6 +203,7 @@ typedef struct SemanticFunc {
     uint16_t parentConstructorConstNum;
 
     Map parameters;
+    LocalDeclaration** locals;
     int signatureValid;
 
     const char* jvmName;
@@ -250,11 +253,16 @@ struct LocalScope {
 };
 
 struct LocalDeclaration {
+    char* name;
+
     SemanticType* type;
     VarDeclModifier modifer;
 
+    ForInVarNode* forInVar;
     VarDeclaratorNode* declarator;
     int isDeclared;
+
+    ConstCheckState constCheckState;
 };
 
 
