@@ -244,6 +244,8 @@ struct LocalDeclaration {
 
     VarDeclaratorNode* declarator;
     int isDeclared;
+
+    ConstCheckState constCheckState;
 };
 
 

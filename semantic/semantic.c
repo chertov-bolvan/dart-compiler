@@ -2851,6 +2851,21 @@ int checkConstRef(SemanticContext* context, ExprNode* expr, int inConstContext) 
     SemanticVar* var;
 
     if (expr->type == IdType) {
+        LocalDeclaration* local = findLocal(context, expr->id);
+
+        if (local != NULL) {
+            if (!checkLocalDeclared(local, expr->id))
+                return 0;
+
+            if (local->modifer != ConstModifier) {
+                printNonConstExpr(inConstContext);
+
+                return 0;
+            }
+
+            return local->constCheckState == ConstValid;
+        }
+
         if (context->currentClass != NULL) {
             MemberReceiver receiver = {ExprTyped, context->currentClass, ReceiverLocal};
 
@@ -3677,6 +3692,9 @@ int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl) {
         SemanticType* type = declaredType;
 
         if (decl->type != NULL && declaredType == NULL) {
+            if (decl->modifier == ConstModifier)
+                local->constCheckState = ConstInvalid;
+
             local->isDeclared = 1;
             success = 0;
             continue;
@@ -3705,6 +3723,15 @@ int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl) {
                 fputs("Try changing the type of the variable, or casting the right-hand type to '", stderr);
                 printSemanticType(declaredType);
                 fputs("'.\n", stderr);
+                type = NULL;
+            }
+        }
+
+        if (decl->modifier == ConstModifier) {
+            if (type != NULL && checkConstExpr(context, var->init, 1))
+                local->constCheckState = ConstValid;
+            else {
+                local->constCheckState = ConstInvalid;
                 type = NULL;
             }
         }
