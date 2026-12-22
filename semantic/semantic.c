@@ -18,10 +18,11 @@ int checkMemberAccess(SemanticClass* caller, SemanticClass* owner, const char* n
 ExprResult analyzeUpdateTarget(SemanticContext* context, ExprNode* target);
 MemberSelection selectMember(MemberReceiver left, const char* name, ClassMemberAccess access);
 int canUseThis(SemanticContext* context);
-ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess);
-int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result);
+ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess access, SemanticCall** binding);
+int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result, SemanticCall** binding);
 int localMemberShadowsType(SemanticContext* context, const char* name);
 int checkConstExpr(SemanticContext* context, ExprNode* expr, int inConstContext);
+int compareNamedParams(const void* left, const void* right);
 
 
 ExprResult resolveVariableType(SemanticContext* context, SemanticVar* semanticVar);
@@ -420,7 +421,26 @@ int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFu
 
     int success = semanticFunc->returnType != NULL;
 
+    ParamNode** orderedParams = NULL;
+    size_t positionalCount = 0;
+
     for (ParamNode* paramNode = parameters; paramNode != NULL; paramNode = paramNode->next) {
+        arrput(orderedParams, paramNode);
+
+        if (paramNode->paramType == RequiredPositionalType || paramNode->paramType == OptionalPositionType) {
+            positionalCount++;
+        }
+    }
+
+    size_t count = arrlenu(orderedParams);
+
+    if (count > positionalCount + 1) {
+        qsort(orderedParams + positionalCount, count - positionalCount, sizeof(*orderedParams), compareNamedParams);
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        ParamNode* paramNode = orderedParams[i];
+
         SemanticType* paramType = resolveType(semantic, paramNode->type, 0);
 
         if (paramType == NULL) {
@@ -443,6 +463,8 @@ int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFu
             success = 0;
         }
     }
+
+    arrfree(orderedParams);
 
     semanticFunc->signatureValid = success;
     return success;
@@ -814,7 +836,7 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, C
         return (ExprResult){ExprFailed, NULL};
 
     ExprResult member;
-    if (local == NULL && tryAnalyzeLocalMember(context, name, NULL, access, &member)) {
+    if (local == NULL && tryAnalyzeLocalMember(context, name, NULL, access, &member, NULL)) {
         return member;
     }
 
@@ -1325,7 +1347,7 @@ ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
         return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
 
     ExprResult member;
-    if (tryAnalyzeLocalMember(context, id, NULL, MemberRead, &member)) {
+    if (tryAnalyzeLocalMember(context, id, NULL, MemberRead, &member, NULL)) {
         return member;
     }
     
@@ -1550,7 +1572,14 @@ SemanticType* getMemberValueType(SemanticType* declType, int inListElement, Sema
 }
 
 
-ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgNode* arguments, SemanticType* receiverType) {
+ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgNode* arguments, SemanticType* receiverType, SemanticCall** binding) {
+    if (*binding != NULL) {
+        free((*binding)->argsByParam);
+
+        (*binding)->argsByParam = NULL;
+        (*binding)->target = NULL;
+    }
+
     Map* parameters = &target->parameters;
 
     size_t paramsCount = mapSize(parameters);
@@ -1559,7 +1588,7 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
 
     ParamType paramType = RequiredPositionalType;
 
-    while(maxPositional < paramsCount && paramType != RequiredNamedType && paramType != OptionalNamedType) {
+    while (maxPositional < paramsCount && paramType != RequiredNamedType && paramType != OptionalNamedType) {
         SemanticParam* param = mapValueAt(parameters, maxPositional);
         paramType = param->paramNode->paramType;
 
@@ -1572,15 +1601,19 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
         }
     }
 
-    const ArgNode** argsByParam = NULL;
+    ArgNode** argsByParam = NULL;
     if (paramsCount != 0) {
         argsByParam = calloc(paramsCount, sizeof(*argsByParam));
+
+        if (argsByParam == NULL) {
+            return ExprFailed;
+        }
     }
 
     ExprState state = ExprTyped;
     size_t actualPositional = 0;
 
-    for (const ArgNode* arg = arguments; arg != NULL; arg = arg->next) {
+    for (ArgNode* arg = arguments; arg != NULL; arg = arg->next) {
         size_t slot = -1;
 
         if (arg->name == NULL) {
@@ -1623,6 +1656,7 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
             }
             else {
                 argsByParam[slot] = arg;
+                arg->paramIndex = slot;
             }
         }
 
@@ -1672,8 +1706,29 @@ ExprState bindCallArguments(SemanticContext* context, SemanticFunc* target, ArgN
         }
     }
 
-    free(argsByParam);
-    return state;
+    if (state != ExprTyped) {
+        free(argsByParam);
+        return state;
+    }
+
+    if (*binding == NULL) {
+        SemanticCall* call = calloc(1, sizeof(SemanticCall));
+
+        if (call == NULL) {
+            free(argsByParam);
+            return ExprFailed;
+        }
+
+        call->next = context->semantic->calls;
+        context->semantic->calls = call;
+
+        *binding = call;
+    }
+
+    (*binding)->target = target;
+    (*binding)->argsByParam = argsByParam;
+
+    return ExprTyped;
 }
 
 
@@ -1712,7 +1767,7 @@ void printMissingConstructor(SemanticClass* semanticClass, const char* name) {
 }
 
 
-ExprResult analyzeConstructorCall(SemanticContext* context, SemanticClass* semanticClass, const char* name, ArgNode* arguments) {
+ExprResult analyzeConstructorCall(SemanticContext* context, SemanticClass* semanticClass, const char* name, ExprNode* expr) {
     SemanticFunc* target = findConstructor(semanticClass, name);
     if (target == NULL) {
         printMissingConstructor(semanticClass, name);
@@ -1728,7 +1783,7 @@ ExprResult analyzeConstructorCall(SemanticContext* context, SemanticClass* seman
         return (ExprResult){ExprFailed, NULL};
     }
 
-    ExprState state = bindCallArguments(context, target, arguments, NULL);
+    ExprState state = bindCallArguments(context, target, expr->args, NULL, &expr->semanticCall);
     if (state != ExprTyped) {
         return (ExprResult){state, NULL};
     }
@@ -1753,7 +1808,7 @@ ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
         return (ExprResult){ExprFailed, NULL};
     }
 
-    return analyzeConstructorCall(context, semanticClass, expr->constructName, expr->args);
+    return analyzeConstructorCall(context, semanticClass, expr->constructName, expr->args, expr);
 }
 
 
@@ -1770,7 +1825,7 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
     }
 
     ExprResult member;
-    if (tryAnalyzeLocalMember(context, expr->id, expr->args, MemberCall, &member)) {
+    if (tryAnalyzeLocalMember(context, expr->id, expr->args, MemberCall, &member, &expr->semanticCall)) {
         return member;
     }
 
@@ -1798,8 +1853,7 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
         
         SemanticClass* semanticClass = findConstructorClass(context, expr->id);
         if (semanticClass != NULL) {
-            return analyzeConstructorCall(context, semanticClass, NULL, expr->args);
-
+            return analyzeConstructorCall(context, semanticClass, NULL, expr);
         }
 
         target = mapGet(&semantic->baseFunctions, expr->id);
@@ -1816,7 +1870,7 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
         return (ExprResult){ExprFailed, NULL};
     }
 
-    ExprState state = bindCallArguments(context, target, expr->args, NULL);
+    ExprState state = bindCallArguments(context, target, expr->args, NULL, &expr->semanticCall);
 
     return (ExprResult){state, state == ExprTyped ? target->returnType : NULL};
 }
@@ -2140,7 +2194,14 @@ int checkSuperConstructor(SemanticProgram* semantic, SemanticFunc* constructor) 
     }
 
     if (call == NULL) {
-        return checkDefaultSuperConstructor(constructor, target);
+        if (!checkDefaultSuperConstructor(constructor, target)) {
+            return 0;
+        }
+
+        SemanticContext context = {0};
+        context.semantic = semantic;
+
+        return bindCallArguments(&context, target, NULL, NULL, &constructor->superCall) == ExprTyped;
     }
 
     if (target == NULL) {
@@ -2163,7 +2224,7 @@ int checkSuperConstructor(SemanticProgram* semantic, SemanticFunc* constructor) 
 
     int success = addParametersToScope(context, constructor);
     if (success) {
-        success = bindCallArguments(context, target, call->arguments, NULL) != ExprFailed;
+        success = bindCallArguments(context, target, call->arguments, NULL, &constructor->superCall) == ExprTyped;
     }
 
     leaveScope(context);
@@ -2365,16 +2426,16 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
     }
 
     if (access == MemberCall && left.type == ReceiverClass && findConstructor(left.owner, expr->id) != NULL) {
-        return analyzeConstructorCall(context, left.owner, expr->id, expr->args);
+        return analyzeConstructorCall(context, left.owner, expr->id, expr);
     }
 
     MemberSelection selection = selectMember(left, expr->id, access);
 
-    return analyzeSelectedMember(context, left, selection, expr->id, expr->args, access);
+    return analyzeSelectedMember(context, left, selection, expr->id, expr->args, access, &expr->semanticCall);
 }
 
 
-ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess access) {
+ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess access, SemanticCall** binding) {
     ResolvedMember member = selection.member;
 
     const char* type;
@@ -2487,7 +2548,7 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
             return (ExprResult){ExprFailed, NULL};
         }
 
-        ExprState state = bindCallArguments(context, func, args, left.valueType);
+        ExprState state = bindCallArguments(context, func, args, left.valueType, binding);
         if (state != ExprTyped) {
             return (ExprResult){state, NULL};
         }
@@ -2537,7 +2598,7 @@ MemberSelection selectMember(MemberReceiver left, const char* name, ClassMemberA
 }
 
 
-int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result) {
+int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result, SemanticCall** binding) {
     if (context->currentClass == NULL) {
         return 0;
     }
@@ -2549,7 +2610,7 @@ int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* a
         return 0;
     }
 
-    *result = analyzeSelectedMember(context, left, selection, name, args, access);
+    *result = analyzeSelectedMember(context, left, selection, name, args, access, binding);
     return 1;
 }
 
@@ -3082,6 +3143,14 @@ int checkAllParameterDefaults(SemanticProgram* semantic) {
     }
 
     return success;
+}
+
+
+int compareNamedParams(const void* left, const void* right) {
+    ParamNode* const* a = left;
+    ParamNode* const* b = right;
+
+    return strcmp((*a)->id, (*b)->id);
 }
 
 

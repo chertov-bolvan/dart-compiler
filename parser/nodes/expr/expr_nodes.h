@@ -7,6 +7,7 @@
 
 typedef struct ArgNode {
     int nodeId;
+    size_t paramIndex;
 
     char* name;
     struct ExprNode* value;
@@ -57,6 +58,8 @@ typedef struct ExprNode {
     int insideParens;
 
     struct ExprNode* next;
+
+    struct SemanticCall* semanticCall;
 } ExprNode;
 
 
