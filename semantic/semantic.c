@@ -926,7 +926,7 @@ ExprResult analyzeIncDec(SemanticContext* context, ExprNode* operand, ExprNodeTy
 ExprResult analyzeTernaryOperator(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
     SemanticType* boolType = getPrimitiveType(context->semantic, SemanticTypeBool);
 
-    ExprResult condition = analyzeExpr(context, expr->left, boolType);
+    ExprResult condition = analyzeValueExpr(context, expr->left, boolType);
     ExprResult trueResult = analyzeExpr(context, expr->center, expectedType);
     ExprResult falseResult = analyzeExpr(context, expr->right, expectedType);
 
@@ -3714,7 +3714,7 @@ int analizeReturn(SemanticContext* context, ExprNode* expr) {
     }
 
     if (expr == NULL) {
-        if (isReturnVoid)
+        if (isReturnVoid || returnType->type == SemanticTypeNull)
             return 1;
 
         fputs("The return value is missing after 'return'.", stderr);
