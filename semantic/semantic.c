@@ -1808,7 +1808,7 @@ ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
         return (ExprResult){ExprFailed, NULL};
     }
 
-    return analyzeConstructorCall(context, semanticClass, expr->constructName, expr->args, expr);
+    return analyzeConstructorCall(context, semanticClass, expr->constructName, expr);
 }
 
 
@@ -3154,6 +3154,43 @@ int compareNamedParams(const void* left, const void* right) {
 }
 
 
+SemanticFunc* findMainFunction(SemanticProgram* semantic) {
+    SemanticFunc* mainFunc = mapGet(&semantic->functions, "main");
+
+    if (mainFunc == NULL) {
+        fputs("Error: entryPointLibrary.main is not a function.\n", stderr);
+        return NULL;
+    }
+
+    if (!mainFunc->signatureValid) {
+        return NULL;
+    }
+
+    if (mainFunc->returnType->type != SemanticTypeVoid) {
+        fputs("The return type of 'main' must be 'void'.\n", stderr);
+        return NULL;
+    }
+
+    size_t count = mapSize(&mainFunc->parameters);
+
+    if (count == 0) {
+        return mainFunc;
+    }
+
+    if (count == 1) {
+        SemanticParam* param = mapValueAt(&mainFunc->parameters, 0);
+
+        if (param->paramNode->paramType == RequiredPositionalType && getListElementType(param->type) == getPrimitiveType(semantic, SemanticTypeString)) {
+            return mainFunc;
+        }
+    }
+
+    fputs("The 'main' function must either have no parameters or have a single parameter of type 'List<String>'.\n", stderr);
+
+    return NULL;
+}
+
+
 
 
 
@@ -4263,6 +4300,58 @@ int octavia_stage3(SemanticProgram* semantic) {
     }
 
     return success;
+}
+
+
+int octavia_stage4(SemanticProgram* semantic) {
+    if (semantic->mainClass != NULL) {
+        return 1;
+    }
+
+    SemanticFunc* mainFunc = findMainFunction(semantic);
+
+    if (mainFunc == 0) {
+        return 0;
+    }
+
+    SemanticClass* mainClass = calloc(1, sizeof(SemanticClass));
+
+    if (mainClass == NULL) {
+        return 0;
+    }
+
+    mainClass->className = "Main";
+    mainClass->classJvmName = "^Main";
+    mainClass->instanceType = SemanticTypeClass;
+    mainClass->parent = mapGet(&semantic->baseClasses, "Object");
+
+    for (size_t i = 0; i < mapSize(&semantic->globalVars); i++) {
+        SemanticVar* var = mapValueAt(&semantic->globalVars, i);
+
+        if (!mapInsert(&mainClass->fields, var->varDecl->id, var)) {
+            return 0;
+        }
+
+        var->isStatic = 1;
+        var->jvmOwnerName = mainClass->classJvmName;
+    }
+
+    for (size_t i = 0; i < mapSize(&semantic->functions); i++) {
+        SemanticFunc* func = mapValueAt(&semantic->functions, i);
+
+        if (!mapInsert(&mainClass->methods, func->name, func)) {
+            return 0;
+        }
+
+        func->isStatic = 1;
+        func->jvmOwnerName = mainClass->classJvmName;
+        func->jvmName = func->name;
+    }
+
+    semantic->mainClass = mainClass;
+    semantic->mainFunc = mainFunc;
+
+    return 1;
 }
 
 
