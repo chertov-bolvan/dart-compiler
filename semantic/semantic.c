@@ -3586,7 +3586,10 @@ void leaveScope(SemanticContext* context) {
     LocalScope* scope = context->scope;
     context->scope = scope->parent;
 
-    freeMapValues(&scope->locals);
+    if (context->currentFunc != NULL)
+        mapFree(&scope->locals);
+    else
+        freeMapValues(&scope->locals);
 }
 
 
@@ -3622,6 +3625,7 @@ LocalDeclaration* registerLocal(SemanticContext* context, char* id, SemanticType
     }
 
     LocalDeclaration* decl = calloc(1, sizeof(*decl));
+    decl->name = id;
     decl->modifer = modifier;
     decl->type = type;
 
@@ -3629,6 +3633,9 @@ LocalDeclaration* registerLocal(SemanticContext* context, char* id, SemanticType
         free(decl);
         return NULL;
     }
+
+    if (context->currentFunc != NULL)
+        arrput(context->currentFunc->locals, decl);
 
     return decl;
 }
@@ -3668,9 +3675,22 @@ int predictLocalVars(SemanticContext* context, VarDeclNode* decl) {
 int addParametersToScope(SemanticContext* context, SemanticFunc* func) {
     for (int i = 0; i < mapSize(&func->parameters); i++) {
         SemanticParam* param = mapValueAt(&func->parameters, i);
+        char* id = param->paramNode->id;
 
-        if (!declareLocal(context, param->paramNode->id, param->type, NoModifier))
+        if (param->local == NULL) {
+            param->local = registerLocal(context, id, param->type, NoModifier);
+
+            if (param->local == NULL)
+                return 0;
+            
+            param->local->isDeclared = 1;
+        }
+
+        else if (!mapInsert(&context->scope->locals, id , param->local)) {
+            duplicateDefinition(id);
+
             return 0;
+        }
     }
 
     return 1;
@@ -4013,9 +4033,6 @@ int analyzeFuncBody(SemanticProgram* semantic, SemanticFunc* func) {
     else 
         body = func->func->body;
 
-    if (body == NULL)
-        return 1;
-
     SemanticContext context = {0};
     context.semantic = semantic;
     context.currentClass = func->owner;
@@ -4024,7 +4041,10 @@ int analyzeFuncBody(SemanticProgram* semantic, SemanticFunc* func) {
     LocalScope paramererScope = {0};
     enterScope(&context, &paramererScope);
 
-    int success = addParametersToScope(&context, func) && analizeStmt(&context, body);
+    int success = addParametersToScope(&context, func);
+
+    if (success && body != NULL)
+        success = analizeStmt(&context, body);
 
     leaveScope(&context);
 
@@ -4181,21 +4201,39 @@ void freeMapValues(Map* map) {
     mapFree(map);
 }
 
+void freeSemanticFunc(SemanticFunc* func) {
+    if (func == NULL)
+        return;
+
+    for (int i = 0; i < arrlen(func->locals); i++)
+        free(func->locals[i]);
+
+    arrfree(func->locals);
+    free(func);
+}
+
+void freeFunMap(Map* funcs) {
+    for (int i = 0; i < mapSize(funcs); i ++)
+        freeSemanticFunc(mapValueAt(funcs, i));
+
+    mapFree(funcs);
+}
+
 
 void octavia_stock(SemanticProgram* semantic) { //semantic_free
     for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
         SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
         freeMapValues(&semanticClass->fields);
-        freeMapValues(&semanticClass->methods);
-        freeMapValues(&semanticClass->getters);
-        freeMapValues(&semanticClass->setters);
-        freeMapValues(&semanticClass->namedConstructors);
-        free(semanticClass->unnamedConstructor);
+        freeFunMap(&semanticClass->methods);
+        freeFunMap(&semanticClass->getters);
+        freeFunMap(&semanticClass->setters);
+        freeFunMap(&semanticClass->namedConstructors);
+        freeSemanticFunc(semanticClass->unnamedConstructor);
     }
 
     freeMapValues(&semantic->classes);
     freeMapValues(&semantic->baseClasses);
-    freeMapValues(&semantic->functions);
+    freeFunMap(&semantic->functions);
     freeMapValues(&semantic->globalVars);
 }
 
