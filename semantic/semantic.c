@@ -3905,7 +3905,14 @@ int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
     enterScope(context, &scope);
 
     SemanticType* variableType = targetType != NULL ? targetType : elementType;
-    int success = declareLocal(context, var->id, variableType, var->modifier) && analyzeLoopBody(context, stmt->body);
+    int success = declareLocal(context, var->id, variableType, var->modifier);
+
+    if (success) {
+        LocalDeclaration* local = findLocal(context, var->id);
+        local->forInVar = var;
+
+        success = analyzeLoopBody(context, stmt->body);
+    }
 
     leaveScope(context);
 
