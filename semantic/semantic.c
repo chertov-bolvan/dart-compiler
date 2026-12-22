@@ -382,6 +382,29 @@ SemanticType* resolveType(SemanticProgram* semantic, const TypeNode* typeNode, i
 }
 
 
+SemanticType* resolveScopedType(SemanticContext* context, TypeNode* typeNode, int inList) {
+    TypeNode* type = typeNode;
+
+    while (type->type == ListTType)
+        type = type->innerType;
+
+    if (type->type == IdTType) {
+        LocalDeclaration* local = findLocal(context, type->id);
+
+        if (!checkLocalDeclared(local, type->id))
+            return NULL;
+
+        if (local != NULL || localMemberShadowsType(context, type->id)) {
+            fprintf(stderr, "Local variable '%s' can't be referenced before it is declared.", type->id);
+
+            return NULL;
+        }
+    }
+
+    return resolveType(context->semantic, typeNode, inList);
+}
+
+
 int resolveFunctionSignature(SemanticProgram* semantic, SemanticFunc* semanticFunc) {
     const ParamNode* parameters;
 
@@ -764,6 +787,11 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 
 //----(присваивание)----
 ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, ClassMemberAccess access) {
+    if (target->insideParens && (access == MemberUpdate || target->type != IdType)) {
+        fputs("Can't assign to a parenthesized expression.\n", stderr);
+        return (ExprResult){ExprFailed, NULL};
+    }
+
     if (target->type == AccessFieldType) {
         return analyzeMemberAccess(context, target, access);
     }
@@ -781,6 +809,9 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, C
 
     char* name = target->id;
     LocalDeclaration* local = findLocal(context, name);
+
+    if (!checkLocalDeclared(local,name))
+        return (ExprResult){ExprFailed, NULL};
 
     ExprResult member;
     if (local == NULL && tryAnalyzeLocalMember(context, name, NULL, access, &member)) {
@@ -937,7 +968,7 @@ ExprResult analyzeListLiteral(SemanticContext* context, ExprNode* expr, Semantic
     SemanticType* elementType = getListElementType(expectedType);
 
     if (expr->typeNode != NULL) {
-        elementType = resolveType(context->semantic, expr->typeNode, 1);
+        elementType = resolveScopedType(context, expr->typeNode, 1);
 
         if (elementType == NULL)
             return (ExprResult){ExprFailed, NULL};
@@ -1016,7 +1047,7 @@ ExprResult analyzeListIndex(SemanticContext* context, ExprNode* expr, ClassMembe
 
 ExprResult analyzeTypeOperator(SemanticContext* context, ExprNode* expr) {
     SemanticProgram* semantic = context->semantic;
-    SemanticType* targetType = resolveType(semantic, expr->typeNode, 0);
+    SemanticType* targetType = resolveScopedType(context, expr->typeNode, 0);
 
     ExprResult operand = expr->type == AsType ? analyzeExpr(context, expr->left, NULL) : analyzeValueExpr(context, expr->left, NULL);
 
@@ -1280,6 +1311,10 @@ SemanticVar* findExtendsStaticField(SemanticClass* owner, const char* name) {
 
 ExprResult analyzeIdentifier(SemanticContext* context, const char* id) {
     LocalDeclaration* local = findLocal(context, id);
+
+    if (!checkLocalDeclared(local, id))
+        return (ExprResult){ExprFailed, NULL};
+
     if (local != NULL)
         return (ExprResult){local->type != NULL ? ExprTyped : ExprFailed, local->type};
 
@@ -1693,6 +1728,11 @@ ExprResult analyzeConstructorCall(SemanticContext* context, SemanticClass* seman
 
 
 ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
+    LocalDeclaration* local = findLocal(context, expr->id);
+
+    if (!checkLocalDeclared(local, expr->id))
+        return (ExprResult){ExprFailed, NULL};
+
     SemanticClass* semanticClass = findConstructorClass(context, expr->id);
 
     if (semanticClass == NULL) {
@@ -1706,8 +1746,12 @@ ExprResult analyzeNewExpr(SemanticContext* context, ExprNode* expr) {
 
 
 ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
+    LocalDeclaration* local = findLocal(context, expr->id);
 
-    if (findLocal(context, expr->id) != NULL) {
+    if (!checkLocalDeclared(local, expr->id))
+        return (ExprResult){ExprFailed, NULL};
+
+    if (local != NULL) {
         fputs("The expression doesn't evaluate to a function, so it can't be invoked.\n", stderr);
 
         return (ExprResult){ExprFailed, NULL};
@@ -3507,6 +3551,18 @@ void leaveScope(SemanticContext* context) {
 }
 
 
+int checkLocalDeclared(LocalDeclaration* local, char* id) {
+    if (local != NULL && !local->isDeclared) {
+        fprintf(stderr, "Local variable '%s' can't be referenced before it is declared.", id);
+
+        return 0;
+    }
+
+    return 1;
+}
+
+
+
 LocalDeclaration* findLocal(SemanticContext* context, char* id) {
     for (LocalScope* scope = context->scope; scope != NULL; scope = scope->parent) {
         LocalDeclaration* decl = mapGet(&scope->locals, id);
@@ -3518,13 +3574,12 @@ LocalDeclaration* findLocal(SemanticContext* context, char* id) {
     return NULL;
 }
 
-
-int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier) {
+LocalDeclaration* registerLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier) {
     Map* locals = &context->scope->locals;
 
     if (mapGet(locals, id) != NULL) {
         duplicateDefinition(id);
-        return 0;
+        return NULL;
     }
 
     LocalDeclaration* decl = calloc(1, sizeof(*decl));
@@ -3533,7 +3588,38 @@ int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDecl
 
     if (!mapInsert(locals, id, decl)) {
         free(decl);
+        return NULL;
+    }
+
+    return decl;
+}
+
+
+int declareLocal(SemanticContext* context, char* id, SemanticType* type, VarDeclModifier modifier) {
+    LocalDeclaration* decl = registerLocal(context, id, type, modifier);
+
+    if (decl == NULL)
         return 0;
+
+    decl->isDeclared = 1;
+
+    return 1;
+}
+
+
+int predictLocalVars(SemanticContext* context, VarDeclNode* decl) {
+    for (VarDeclaratorNode* var = decl->declarators; var != NULL; var = var->next) {
+        LocalDeclaration* local = mapGet(&context->scope->locals, var->id);
+
+        if (local != NULL && local->declarator == var)
+            continue;
+
+        local = registerLocal(context, var->id, NULL, decl->modifier);
+
+        if (local == NULL)
+            return 0;
+
+        local->declarator = var;
     }
 
     return 1;
@@ -3557,19 +3643,26 @@ int addParametersToScope(SemanticContext* context, SemanticFunc* func) {
 // ----анализ stmt----
 
 int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl) {
+    if (!predictLocalVars(context, decl))
+        return 0;
+
     SemanticType* declaredType = NULL;
 
-    if (decl->type != NULL) {
-        declaredType = resolveType(context->semantic, decl->type, 0);
-
-        if (declaredType == NULL)
-            return 0;
-    }
+    if (decl->type != NULL) 
+        declaredType = resolveScopedType(context, decl->type, 0);
 
     int success = 1;
 
     for (VarDeclaratorNode* var = decl->declarators; var != NULL; var = var->next) {
+        LocalDeclaration* local = mapGet(&context->scope->locals, var->id);
         SemanticType* type = declaredType;
+
+        if (decl->type != NULL && declaredType == NULL) {
+            local->isDeclared = 1;
+            success = 0;
+            continue;
+        }
+
 
         if (var->init == NULL) {
             if (declaredType == NULL || decl->modifier != NoModifier) {
@@ -3597,7 +3690,10 @@ int analizeLocalVarDecl(SemanticContext* context, VarDeclNode* decl) {
             }
         }
 
-        if (!declareLocal(context, var->id, type, decl->modifier) || type == NULL)
+        local->type = type;
+        local->isDeclared = 1;
+
+        if (type == NULL)
             success = 0;
     }
 
@@ -3699,7 +3795,7 @@ int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
         targetType = result.type;
     }
     else if (var->type != NULL) {
-        targetType = resolveType(context->semantic, var->type, 0);
+        targetType = resolveScopedType(context, var->type, 0);
 
         if (targetType == NULL)
             return 0;
@@ -3817,6 +3913,13 @@ int analizeStmt(SemanticContext* context, StmtNode* stmt) {
     case BlockType: {
         LocalScope scope = {0};
         enterScope(context, &scope);
+
+        for (StmtNode* child = stmt->body; child != NULL; child = child->next) {
+            if (child->type == VarDeclType && !predictLocalVars(context, child->varDeclNode)) {
+                leaveScope(context);
+                return 0;
+            }
+        }
 
         int success = 1;
         for (StmtNode* child = stmt->body; child != NULL; child = child->next) {
