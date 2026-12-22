@@ -252,6 +252,8 @@ struct LocalDeclaration {
     int isDeclared;
 
     ConstCheckState constCheckState;
+
+    uint16_t jvmSlot;
 };
 
 
@@ -280,6 +282,8 @@ int analyzeLoopBody(SemanticContext* context, StmtNode* body);
 int analyzeForIn(SemanticContext* context, StmtNode* stmt);
 
 int analizeStmt(SemanticContext* context, StmtNode* stmt);
+
+int assignLocalSlots(SemanticFunc* func);
 
 int analyzeFuncBody(SemanticProgram* semantic, SemanticFunc* func);
 int analyzeFuncBodies(SemanticProgram* semantic, Map* funcs);

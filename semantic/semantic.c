@@ -4026,6 +4026,17 @@ int analizeStmt(SemanticContext* context, StmtNode* stmt) {
 }
 
 
+int assignLocalSlots(SemanticFunc* func) {
+    int firstSlot = func->isStatic ? 0 : 1;
+    int count = arrlen(func->locals);
+
+    for (int i = 0; i < count; i++)
+        func->locals[i]->jvmSlot = (uint16_t)(firstSlot + i);
+
+    return 1;
+}
+
+
 int analyzeFuncBody(SemanticProgram* semantic, SemanticFunc* func) {
     if (func == NULL)
         return 1;
@@ -4055,7 +4066,7 @@ int analyzeFuncBody(SemanticProgram* semantic, SemanticFunc* func) {
 
     leaveScope(&context);
 
-    return success;
+    return success && assignLocalSlots(func);
 }
 
 
@@ -4107,6 +4118,7 @@ int octavia_stage1(SemanticProgram* semantic) {
 
             semanticFunc->name = funcDecl->id;
             semanticFunc->type = SemanticFunction;
+            semanticFunc->isStatic = 1;
             semanticFunc->func = funcDecl;
 
             if(topLevelNameTaken(semantic, funcDecl->id) || !mapInsert(&semantic->functions, funcDecl->id, semanticFunc)) {
