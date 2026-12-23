@@ -185,10 +185,12 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
     }
     else if (stmnt->type == VarDeclType) {
         for (VarDeclaratorNode* var = stmnt->varDeclNode->declarators; var != NULL; var = var->next) {
-            if (var->init != NULL) {
+            if (var->init != NULL) 
                 compileExpr(bytes, var->init);
-                //astore_J(bytes, var->);
-            }
+            else 
+                aconst_null_J(bytes);
+            
+            astore_J(bytes, var->local->jvmSlot);
         }
     }
 }
