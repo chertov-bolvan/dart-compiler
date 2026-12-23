@@ -18,8 +18,8 @@ int checkMemberAccess(SemanticClass* caller, SemanticClass* owner, const char* n
 ExprResult analyzeUpdateTarget(SemanticContext* context, ExprNode* target);
 MemberSelection selectMember(MemberReceiver left, const char* name, ClassMemberAccess access);
 int canUseThis(SemanticContext* context);
-ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess access, SemanticCall** binding);
-int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result, SemanticCall** binding);
+ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, ExprNode* expr, ClassMemberAccess access);
+int tryAnalyzeLocalMember(SemanticContext* context, ExprNode* expr, ClassMemberAccess access, ExprResult* result);
 int localMemberShadowsType(SemanticContext* context, const char* name);
 int checkConstExpr(SemanticContext* context, ExprNode* expr, int inConstContext);
 int compareNamedParams(const void* left, const void* right);
@@ -331,11 +331,13 @@ SemanticType* getSemanticType(SemanticProgram* semantic, SemanticTypeEnum type, 
 }
 
 
-SemanticType* resolveType(SemanticProgram* semantic, const TypeNode* typeNode, int inList) {
+SemanticType* resolveType(SemanticProgram* semantic, TypeNode* typeNode, int inList) {
+    typeNode->semanticType = NULL;
     
     switch (typeNode->type) {
         case VoidTType:
-            return getSemanticType(semantic, SemanticTypeVoid, NULL, NULL);
+            typeNode->semanticType = getSemanticType(semantic, SemanticTypeVoid, NULL, NULL);
+            return typeNode->semanticType;
 
         case ListTType: {
             SemanticType* innerType = resolveType(semantic, typeNode->innerType, 1);
@@ -346,7 +348,9 @@ SemanticType* resolveType(SemanticProgram* semantic, const TypeNode* typeNode, i
 
             SemanticClass* arrayClass = mapGet(&semantic->baseClasses, "List");
 
-            return getSemanticType(semantic, SemanticTypeArray, arrayClass, innerType);
+            typeNode->semanticType = getSemanticType(semantic, SemanticTypeArray, arrayClass, innerType);
+
+            return typeNode->semanticType;
         }
 
         case IdTType: 
@@ -366,7 +370,9 @@ SemanticType* resolveType(SemanticProgram* semantic, const TypeNode* typeNode, i
     } 
 
     if (semanticClass) {
-        return getSemanticType(semantic, semanticClass->instanceType, semanticClass, NULL);
+        typeNode->semanticType = getSemanticType(semantic, semanticClass->instanceType, semanticClass, NULL);
+
+        return typeNode->semanticType;
     }
 
     if (inList) {
@@ -757,8 +763,11 @@ ExprResult boolResulFromOperands(SemanticContext* context, ExprState left, ExprS
 }
 
 ExprState analyzeEqualityOperand(SemanticContext* context, ExprNode* operand) {
-    if (operand->type == NullType)
+    if (operand->type == NullType) {
+        operand->semanticType = getPrimitiveType(context->semantic, SemanticTypeNull);
+
         return ExprTyped;
+    }
 
     return analyzeValueExpr(context, operand, NULL).state;
 }
@@ -808,7 +817,7 @@ ExprResult analyzeLogicalOperands(SemanticContext* context, ExprNode* expr, char
 
 
 //----(присваивание)----
-ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, ClassMemberAccess access) {
+ExprResult analyzeAssignableTargetInternal(SemanticContext* context, ExprNode* target, ClassMemberAccess access) {
     target->local = NULL;
 
     if (target->insideParens && (access == MemberUpdate || target->type != IdType)) {
@@ -838,7 +847,7 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, C
         return (ExprResult){ExprFailed, NULL};
 
     ExprResult member;
-    if (local == NULL && tryAnalyzeLocalMember(context, name, NULL, access, &member, NULL)) {
+    if (local == NULL && tryAnalyzeLocalMember(context, target, access, &member)) {
         return member;
     }
 
@@ -867,7 +876,25 @@ ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, C
         return (ExprResult){ExprTyped, local->type};
     }
 
+    target->semanticVar = global;
+
     return resolveVariableType(context, global);
+}
+
+
+ExprResult analyzeAssignableTarget(SemanticContext* context, ExprNode* target, ClassMemberAccess access) {
+    if (target != NULL) {
+        target->semanticVar = NULL;
+        target->semanticAccessor = NULL;
+    }
+
+    ExprResult result = analyzeAssignableTargetInternal(context, target, access);
+
+    if (target != NULL) {
+        target->semanticType = result.state == ExprTyped ? result.type : NULL;
+    }
+
+    return result;
 }
 
 
@@ -1101,7 +1128,7 @@ ExprResult analyzeTypeOperator(SemanticContext* context, ExprNode* expr) {
 // ----доп анализ expr----
 
 
-ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
+ExprResult analyzeExprInternal(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
     if (expr == NULL) {
         return (ExprResult){ExprDeferred, NULL};
     }
@@ -1249,6 +1276,22 @@ ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* e
 }
 
 
+ExprResult analyzeExpr(SemanticContext* context, ExprNode* expr, SemanticType* expectedType) {
+    if (expr != NULL) {
+        expr->semanticVar = NULL;
+        expr->semanticAccessor = NULL;
+    }
+
+    ExprResult result = analyzeExprInternal(context, expr, expectedType);
+
+    if (expr != NULL) {
+        expr->semanticType = result.state == ExprTyped ? result.type : NULL;
+    }
+
+    return result;
+}
+
+
 ExprResult analyzeVariableInitializer(SemanticProgram* semantic, SemanticVar* var, SemanticType* expectedType, TypeStep* steps) {
     SemanticContext* init = calloc(1, sizeof(SemanticContext));
     init->semantic = semantic;
@@ -1362,7 +1405,7 @@ ExprResult analyzeIdentifier(SemanticContext* context, ExprNode* expr) {
     }
 
     ExprResult member;
-    if (tryAnalyzeLocalMember(context, id, NULL, MemberRead, &member, NULL)) {
+    if (tryAnalyzeLocalMember(context, expr, MemberRead, &member)) {
         return member;
     }
     
@@ -1381,6 +1424,7 @@ ExprResult analyzeIdentifier(SemanticContext* context, ExprNode* expr) {
     SemanticVar* semanticVar = mapGet(&semantic->globalVars, id);
 
     if (semanticVar != NULL) {
+        expr->semanticVar = semanticVar;
         return resolveVariableType(context, semanticVar);
     }
 
@@ -1840,7 +1884,7 @@ ExprResult analyzeFuncCall(SemanticContext* context, ExprNode* expr) {
     }
 
     ExprResult member;
-    if (tryAnalyzeLocalMember(context, expr->id, expr->args, MemberCall, &member, &expr->semanticCall)) {
+    if (tryAnalyzeLocalMember(context, expr, MemberCall, &member)) {
         return member;
     }
 
@@ -2446,12 +2490,13 @@ ExprResult analyzeMemberAccess(SemanticContext* context, ExprNode* expr, ClassMe
 
     MemberSelection selection = selectMember(left, expr->id, access);
 
-    return analyzeSelectedMember(context, left, selection, expr->id, expr->args, access, &expr->semanticCall);
+    return analyzeSelectedMember(context, left, selection, expr, access);
 }
 
 
-ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, const char* name, ArgNode* args, ClassMemberAccess access, SemanticCall** binding) {
+ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, MemberSelection selection, ExprNode* expr, ClassMemberAccess access) {
     ResolvedMember member = selection.member;
+    const char* name = expr->id;
 
     const char* type;
     if (access == MemberRead) {
@@ -2519,6 +2564,8 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
                 return (ExprResult){ExprFailed, NULL};
             }
 
+            expr->semanticVar = member.field;
+
             return resolveVariableType(context, member.field);
         }
 
@@ -2535,6 +2582,8 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
 
         SemanticParam* param = mapValueAt(&setter->parameters, 0);
 
+        expr->semanticAccessor = setter;
+
         SemanticType* valueType = getMemberValueType(param->type, param->isListElement, left.valueType);
 
         ExprState state = valueType != NULL ? ExprTyped : ExprFailed;
@@ -2542,6 +2591,7 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
     }
 
     if (access == MemberRead && member.field != NULL) {
+        expr->semanticVar = member.field;
         return resolveVariableType(context, member.field);
     }
 
@@ -2551,6 +2601,8 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
         if (!func->signatureValid) {
             return (ExprResult){ExprFailed, NULL};
         }
+
+        expr->semanticAccessor = func;
 
         SemanticType* resultType = getMemberValueType(func->returnType, func->returnsListElement, left.valueType);
 
@@ -2563,7 +2615,7 @@ ExprResult analyzeSelectedMember(SemanticContext* context, MemberReceiver left, 
             return (ExprResult){ExprFailed, NULL};
         }
 
-        ExprState state = bindCallArguments(context, func, args, left.valueType, binding);
+        ExprState state = bindCallArguments(context, func, expr->args, left.valueType, &expr->semanticCall);
         if (state != ExprTyped) {
             return (ExprResult){state, NULL};
         }
@@ -2613,19 +2665,19 @@ MemberSelection selectMember(MemberReceiver left, const char* name, ClassMemberA
 }
 
 
-int tryAnalyzeLocalMember(SemanticContext* context, const char* name, ArgNode* args, ClassMemberAccess access, ExprResult* result, SemanticCall** binding) {
+int tryAnalyzeLocalMember(SemanticContext* context, ExprNode* expr, ClassMemberAccess access, ExprResult* result) {
     if (context->currentClass == NULL) {
         return 0;
     }
 
     MemberReceiver left = {ExprTyped, context->currentClass, ReceiverLocal};
-    MemberSelection selection = selectMember(left, name, access);
+    MemberSelection selection = selectMember(left, expr->id, access);
 
     if(selection.member.owner == NULL) {
         return 0;
     }
 
-    *result = analyzeSelectedMember(context, left, selection, name, args, access, binding);
+    *result = analyzeSelectedMember(context, left, selection, expr, access);
     return 1;
 }
 
@@ -3345,6 +3397,7 @@ int registerBaseDoubleFields(SemanticProgram* semantic) {
         var->constCheckState = ConstValid;
 
         var->jvmDescriptor = "D";
+        var->jvmOwnerName = owner->classJvmName;
 
         if (!mapInsert(&owner->fields, names[i], var)) {
             return 0;
@@ -3694,6 +3747,25 @@ char* getDescriptor(SemanticType* type) {
 }
 
 
+int prepareClassFields(SemanticClass* owner) {
+    for (size_t i = 0; i < mapSize(&owner->fields); i++) {
+        SemanticVar* field = mapValueAt(&owner->fields, i);
+
+        field->jvmOwnerName = owner->classJvmName;
+
+        if (field->jvmDescriptor == NULL) {
+            field->jvmDescriptor = getDescriptor(field->type);
+        }
+
+        if (field->jvmDescriptor == NULL) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
 
 
 // ----область видимости----
@@ -3997,6 +4069,8 @@ int analyzeLoopBody(SemanticContext* context, StmtNode* body) {
 int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
     ForInVarNode* var = stmt->forInVar;
     var->local = NULL;
+    var->semanticVar = NULL;
+    var->semanticAccessor = NULL;
     var->listLocal = NULL;
     var->indexLocal = NULL;
 
@@ -4014,7 +4088,10 @@ int analyzeForIn(SemanticContext* context, StmtNode* stmt) {
             return 0;
 
         targetType = result.type;
+
         var->local = target.local;
+        var->semanticVar = target.semanticVar;
+        var->semanticAccessor = target.semanticAccessor;
     }
     else if (var->type != NULL) {
         targetType = resolveScopedType(context, var->type, 0);
@@ -4395,7 +4472,6 @@ int octavia_stage4(SemanticProgram* semantic) {
         }
 
         var->isStatic = 1;
-        var->jvmOwnerName = mainClass->classJvmName;
     }
 
     for (size_t i = 0; i < mapSize(&semantic->functions); i++) {
@@ -4408,6 +4484,18 @@ int octavia_stage4(SemanticProgram* semantic) {
         func->isStatic = 1;
         func->jvmOwnerName = mainClass->classJvmName;
         func->jvmName = func->name;
+    }
+
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+
+        if (!prepareClassFields(semanticClass)) {
+            return 0;
+        }
+    }
+
+    if (!prepareClassFields(mainClass)) {
+        return 0;
     }
 
     semantic->mainClass = mainClass;
