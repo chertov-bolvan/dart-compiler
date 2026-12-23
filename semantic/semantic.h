@@ -15,7 +15,7 @@ typedef struct LocalDeclaration LocalDeclaration;
 
 
 typedef enum SemanticFuncType {
-    SemanticFunction, SemanticMethod, SemanticGetter, SemanticSetter, SemanticConstructor
+    SemanticFunction, SemanticMethod, SemanticGetter, SemanticSetter, SemanticConstructor, SemanticClassInitializer, SemanticMainFunction
 } SemanticFuncType;
 
 
@@ -153,6 +153,7 @@ typedef struct SemanticClass {
     char* classJvmName;
     SemanticTypeEnum instanceType;
 
+    struct SemanticFunc** jvmMethods;
 } SemanticClass;
 
 
@@ -176,6 +177,9 @@ typedef struct SemanticVar {
 
     const char* jvmDescriptor;
     const char* jvmOwnerName;
+
+    struct SemanticFunc* defaultGetter;
+    struct SemanticFunc* defaultSetter;
 } SemanticVar;
 
 
@@ -220,6 +224,10 @@ typedef struct SemanticFunc {
     uint16_t jvmOptionalCount; // счетчик гойды
     uint16_t jvmConstructorMarkers;
     const char* jvmShortDescriptor;
+
+    SemanticVar* accessField;
+
+    struct SemanticFunc* mainFunction;
 
     int returnsListElement;
 
