@@ -3769,10 +3769,11 @@ int prepareClassFields(SemanticClass* owner) {
 }
 
 
+// Необязательный ли параметр
 int isOptionalParameter(SemanticParam* param) {
     ParamType type = param->paramNode->paramType;
 
-    return type == OptionalPositionType || OptionalNamedType;
+    return type == OptionalPositionType || type == OptionalNamedType;
 }
 
 
@@ -4557,12 +4558,32 @@ int analizeStmt(SemanticContext* context, StmtNode* stmt) {
 
 int assignLocalSlots(SemanticFunc* func) {
     int firstSlot = func->isStatic ? 0 : 1;
-    int count = arrlen(func->locals);
 
-    for (int i = 0; i < count; i++)
-        func->locals[i]->jvmSlot = (uint16_t)(firstSlot + i);
+    int paramCount = mapSize(&func->parameters);
+    int localCount = arrlen(func->locals);
 
-    func->maxLocals = (uint16_t)(firstSlot + count);
+    int flagsSlot = firstSlot + paramCount;
+
+    for (int i = 0; i < paramCount; i++) {
+        SemanticParam* param = mapValueAt(&func->parameters, i);
+
+        if (param->local != func->locals[i]) {
+            return 0;
+        }
+
+        param->local->jvmSlot = (uint16_t)(firstSlot + i);
+
+        param->jvmPresenceSlot = isOptionalParameter(param) ? flagsSlot++ : -1;
+    }
+
+    int slot = flagsSlot + func->jvmConstructorMarkers;
+
+    for (int i = paramCount; i < localCount; i++) {
+        func->locals[i]->jvmSlot = (uint16_t)slot++;
+    }
+
+    func->maxLocals = (uint16_t)slot;
+
     return 1;
 }
 
@@ -4596,7 +4617,7 @@ int analyzeFuncBody(SemanticProgram* semantic, SemanticFunc* func) {
 
     leaveScope(&context);
 
-    return success && assignLocalSlots(func);
+    return success;
 }
 
 
@@ -4779,19 +4800,21 @@ int octavia_stage4(SemanticProgram* semantic) {
         }
 
         func->isStatic = 1;
-        func->jvmOwnerName = mainClass->classJvmName;
-        func->jvmName = func->name;
+    }
+
+    if (!prepareBaseFunctions(semantic)) {
+        return 0;
     }
 
     for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
         SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
 
-        if (!prepareClassFields(semanticClass)) {
+        if (!prepareClassFields(semanticClass) || !prepareClassFunctions(semanticClass)) {
             return 0;
         }
     }
 
-    if (!prepareClassFields(mainClass)) {
+    if (!prepareClassFields(mainClass) || !prepareClassFunctions(mainClass)) {
         return 0;
     }
 
