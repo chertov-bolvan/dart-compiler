@@ -224,6 +224,11 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
 
         invokespecial_J(bytes, expr->constructConstNum);
     }
+    else if (expr->type == EqType && expr->left->type == IdType && expr->left->local != NULL) {
+        compileExpr(bytes, expr->right);
+        dup_J(bytes);
+        astore_J(bytes, expr->left->local->jvmSlot);
+    }
 }
 
 
