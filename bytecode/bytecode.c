@@ -196,8 +196,10 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
 void compileExpr(Bytes* bytes, ExprNode* expr) {
     if (expr->type == ThisType)
         aload_J(bytes, 0);
-    if (expr->type == NullType)
+    else if (expr->type == NullType)
         aconst_null_J(bytes);
+    else if (expr->type == IdType && expr->local != NULL)
+        aload_J(bytes, expr->local->jvmSlot);
 }
 
 
