@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include "../type/type_nodes.h"
 #include "../global_id.h"
 
@@ -68,6 +69,10 @@ typedef struct ExprNode {
     struct SemanticType* semanticType;
     struct SemanticVar* semanticVar;
     struct SemanticFunc* semanticAccessor;
+
+    uint16_t classConstNum;
+    uint16_t constructConstNum;
+    uint16_t valueConstNum;
 } ExprNode;
 
 
