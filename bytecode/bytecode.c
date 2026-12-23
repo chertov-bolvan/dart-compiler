@@ -270,17 +270,23 @@ void buildMethodBody(Bytes* bytes, SemanticFunc* semanticFunc) {
         invokespecial_J(bytes, semanticFunc->parentConstructorConstNum);
         body = semanticFunc->constructor->body;
     }
-    else {
+    else 
         body = semanticFunc->func->body;
+    
+    StmtNode* stmt = NULL;
+    if (body != NULL)
+        stmt = body->body;
+
+    while (stmt != NULL) {
+        compileStmnt(bytes, stmt, semanticFunc);
+        stmt = stmt->next;
     }
 
-    StmtNode* stmnt = NULL;
-    if (body != NULL)
-        stmnt = body->body;
-
-    while (stmnt != NULL) {
-        compileStmnt(bytes, stmnt, semanticFunc);
-        stmnt = stmnt->next;
+    if (semanticFunc->returnType->type == SemanticTypeVoid)
+        return_J(bytes);
+    else {
+        aconst_null_J(bytes);
+        areturn_J(bytes);
     }
 }
 
