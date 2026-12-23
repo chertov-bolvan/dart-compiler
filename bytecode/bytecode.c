@@ -239,6 +239,44 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         if (expr->castConstNum != 0)
             checkcast_J(bytes, expr->castConstNum);
     }
+    else if ((expr->type == AddAssignType || expr->type == SubAssignType || expr->type == MulAssignType || expr->type == DivAssignType || expr->type == IntDivAssignType || expr->type == ModAssignType) && expr->left->type == IdType && expr->left->local != NULL) {
+        compileExpr(bytes, expr->left);
+        compileExpr(bytes, expr->right);
+        invokevirtual_J(bytes, expr->methodConstNum);
+
+        if (expr->castConstNum != 0)
+            checkcast_J(bytes, expr->castConstNum);
+
+        dup_J(bytes);
+        astore_J(bytes, expr->left->local->jvmSlot);
+    }
+    else if (expr->type == IncPrefixType || expr->type == DecPrefixType || expr->type == IncPostfixType || expr->type == DecPostfixType) {
+        int isPostfix = expr->type == IncPostfixType || expr->type == DecPostfixType;
+
+        ExprNode* target = isPostfix ? expr->left : expr->right;
+
+        if (target->type == IdType && target->local != NULL) {
+            compileExpr(bytes, target);
+
+            if (isPostfix)
+                dup_J(bytes);
+
+            new_J(bytes, expr->classConstNum);
+            dup_J(bytes);
+            ldc2_w_J(bytes, expr->valueConstNum);
+            invokespecial_J(bytes, expr->constructConstNum);
+
+            invokevirtual_J(bytes, expr->methodConstNum);
+
+            if (expr->castConstNum != 0)
+                checkcast_J(bytes, expr->castConstNum);
+
+            if (!isPostfix)
+                dup_J(bytes);
+
+            astore_J(bytes, target->local->jvmSlot);
+        }
+    }
 }
 
 
