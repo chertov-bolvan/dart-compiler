@@ -8,7 +8,7 @@
 
 // версия джава
 #define MINOR_VERSION 0x0000
-#define MAJOR_VERSION 0x0044
+#define MAJOR_VERSION 0x0031
 
 
 // Модификаторы доступа к классам и свойствам
@@ -77,6 +77,9 @@ void aload_J(Bytes* bytes, int8_t localVarIndex);
 void istore_J(Bytes* bytes, int8_t localVarIndex);
 void astore_J(Bytes* bytes, int8_t localVarIndex);
 
+// инкремент
+void iinc_J(Bytes* bytes, uint8_t localVarIndex, int8_t value);
+
 
 // снимает с вершины стека содержащееся там значение. Значение может быть любым кроме long и double.
 void pop_J(Bytes* bytes);
@@ -84,6 +87,15 @@ void pop_J(Bytes* bytes);
 void dup_J(Bytes* bytes);
 // дублирует одно(для long и double) или два(для всего кроме long и double) значения, лежащие на вершине стека
 void dup2_J(Bytes* bytes);
+// снимает с вершины стека содержащееся там значение. одно для long и double, два для остальных.
+void pop2_J(Bytes* bytes);
+// дублирует верхнее значение со стека и вставляет ее на 2 значения глубже. Значение может быть любым кроме long и double.
+void dup_x1_J(Bytes* bytes);
+// дублирует верхнее значение со стека и вставляет ее на 3 значения глубже. Для long и double глубина будет 2.
+void dup_x2_J(Bytes* bytes);
+// меняет местами два верхних значений на стеке. Значение может быть любым кроме long и double.
+void swap_J(Bytes* bytes);
+ 
 
 
 // выполняет сложение двух целых чисел, лежащих на вершине стека(с их удалением оттуда) и помещает сумму на вершину стека
@@ -94,6 +106,10 @@ void imul_J(Bytes* bytes);
 void isub_J(Bytes* bytes);
 //  выполняет деление одного числа на другое
 void idiv_J(Bytes* bytes);
+
+// преобразование данных
+void i2l_J(Bytes* bytes); // из int в long
+void i2d_J(Bytes* bytes); // из int в double
 
 
 // условный переход если сравнение целых чисел дает истину
@@ -119,10 +135,20 @@ void if_acmpne_J(Bytes* bytes, int16_t shift); // Ссылка1 ≠ Ссылка
 // осуществляет безусловный переход на указанное смещение от текущей команды
 void goto_J(Bytes* bytes, int16_t shift);
 
+// перейти, если это null
+void ifnull_J(Bytes* bytes, int16_t shift);
+void ifnonnull_J(Bytes* bytes, int16_t shift);
+
+// ничего не выполняет
+void nop_J(Bytes* bytes);
+
 
 // тут может быть работа с массивом или ваша реклама
+void anewarray_J(Bytes* bytes, int16_t classConstNum); // создать массив
+void arraylength_J(Bytes* bytes);   // длина массива
+void aaload_J(Bytes* bytes);        // получить ссылку на массив
+void aastore_J(Bytes* bytes);       // записать ссылку на массив
 
-//
 
 
 // создает объект заданного типа в области динамически выделяемой памяти и помещает ссылку на него на вершину стека
@@ -131,6 +157,10 @@ void new_J(Bytes* bytes, int16_t classConstNum);
 void getfield_J(Bytes* bytes, int16_t constFrefNum);
 // устанавливает значение поля объекта
 void putfield_J(Bytes* bytes, int16_t constFrefNum);
+// получить статическое поле класса и кладет его не стек
+void getstatic_J(Bytes* bytes, int16_t constFrefNum);
+// записывает значение в статическое поле класса 
+void putstatic_J(Bytes* bytes, int16_t constFrefNum);
 // проверяет, является ли ссылка на объект экземпляром заданного класса
 void instanceof_J(Bytes* bytes, int16_t classConstNum);
 // проверяет, является ли ссылка на объект экземпляром заданного класса, если ссылка null, то выбрасывается исключение
