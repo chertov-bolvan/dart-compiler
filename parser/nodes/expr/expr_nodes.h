@@ -68,6 +68,10 @@ typedef struct ExprNode {
     struct SemanticType* semanticType;
     struct SemanticVar* semanticVar;
     struct SemanticFunc* semanticAccessor;
+
+    uint16_t classConstNum;
+    uint16_t constructConstNum;
+    uint16_t valueConstNum;
 } ExprNode;
 
 
