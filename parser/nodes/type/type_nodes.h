@@ -15,6 +15,8 @@ typedef struct TypeNode {
 
     char* id;
     struct TypeNode* innerType;
+
+    struct SemanticType* semanticType;
 } TypeNode;
 
 

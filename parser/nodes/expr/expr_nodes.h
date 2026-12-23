@@ -64,6 +64,10 @@ typedef struct ExprNode {
 
     struct SemanticCall* semanticCall;
     struct LocalDeclaration* local;
+
+    struct SemanticType* semanticType;
+    struct SemanticVar* semanticVar;
+    struct SemanticFunc* semanticAccessor;
 } ExprNode;
 
 

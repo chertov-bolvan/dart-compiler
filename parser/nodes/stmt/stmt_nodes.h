@@ -84,6 +84,9 @@ typedef struct ForInVarNode {
 
   VarDeclModifier modifier;
   struct LocalDeclaration* local;
+
+  struct SemanticVar* semanticVar;
+  struct SemanticFunc* semanticAccessor;
 } ForInVarNode;
 
 
