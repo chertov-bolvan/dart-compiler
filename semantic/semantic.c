@@ -4143,11 +4143,115 @@ int prepareDefaultAccessors(SemanticProgram* semantic, SemanticClass* owner) {
             if (field->defaultSetter == NULL) {
                 return 0;
             }
+
+            arrput(owner->jvmMethods, field->defaultSetter);
         }
     }
 
     return 1;
 }
+
+
+// Создание метода инициализации статических полей
+int prepareClassInitializer(SemanticProgram* semantic, SemanticClass* owner) {
+    for (size_t i = 0; i < mapSize(&owner->fields); i++) {
+        SemanticVar* field = mapValueAt(&owner->fields, i);
+
+        if (!field->isStatic || field->varDecl->init == NULL) {
+            continue;
+        }
+
+        SemanticType* voidType = getSemanticType(semantic, SemanticTypeVoid, NULL, NULL);
+
+        SemanticFunc* func = createGeneratedFunction(owner, "<clinit>", SemanticClassInitializer, voidType, 1);
+
+        if (func == NULL) {
+            return 0;
+        }
+
+        func->jvmName = "<clinit>";
+        func->jvmDescriptor = "()V";
+
+        arrput(owner->jvmMethods, func);
+
+        return 1;
+    }
+
+    return 1;
+}
+
+
+// Подготовка точки входа для jvm
+int prepareEntryPoint(SemanticClass* mainClass, SemanticFunc* mainFunc) {
+    SemanticFunc* entry = createGeneratedFunction(mainClass, "main", SemanticMainFunction, mainFunc->returnType, 1);
+
+    if (entry == NULL) {
+        return 0;
+    }
+
+    entry->mainFunction = mainFunc;
+
+    entry->jvmName = "main";
+    entry->jvmDescriptor = "([Ljava/lang/String;)V";
+
+    entry->maxLocals = mapSize(&mainFunc->parameters) == 0 ? 1 : 3;
+
+    arrput(mainClass->jvmMethods, entry);
+
+    return 1;
+}
+
+
+// Проверка возможности пропуска абстрактного объявления
+int canSkipAbstractDeclaration(SemanticFunc* func) {
+    if (func->owner == NULL || func->owner->parent == NULL || func->isStatic || func->func == NULL || func->func->body != NULL) {
+        return 0;
+    }
+
+    MemberReceiver receiver = {ExprTyped, func->owner->parent, ReceiverSuper};
+
+    ClassMemberAccess access = MemberRead;
+
+    if (func->type == SemanticSetter) {
+        access = MemberWrite;
+    }
+    else if (func->type == SemanticMethod) {
+        access = MemberCall;
+    }
+
+    ResolvedMember parentMember = findQualifiedMember(receiver, func->name, access);
+
+    return parentMember.owner != NULL && !isStaticMember(parentMember) && !isAbstractMember(parentMember);
+}
+
+
+// Добавление функций из мапы в список jvm-методов класса
+void addJvmFunctionMap(SemanticClass* owner, Map* functions) {
+    for (size_t i = 0; i < mapSize(functions); i++) {
+        SemanticFunc* func = mapValueAt(functions, i);
+
+        if (!canSkipAbstractDeclaration(func)) {
+            arrput(owner->jvmMethods, func);
+        }
+    }
+}
+
+
+// Создание полного списка jvm-методов класса
+int prepareClassJvmMethods(SemanticProgram* semantic, SemanticClass* owner) {
+    addJvmFunctionMap(owner, &owner->methods);
+    addJvmFunctionMap(owner, &owner->getters);
+    addJvmFunctionMap(owner, &owner->setters);
+
+    if (owner->unnamedConstructor != NULL) {
+        arrput(owner->jvmMethods, owner->unnamedConstructor);
+    }
+
+    addJvmFunctionMap(owner, &owner->namedConstructors);
+
+    return prepareDefaultAccessors(semantic, owner) && prepareClassInitializer(semantic, owner);
+}
+
 
 
 
@@ -4894,12 +4998,12 @@ int octavia_stage4(SemanticProgram* semantic) {
     for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
         SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
 
-        if (!prepareClassFields(semanticClass) || !prepareClassFunctions(semanticClass)) {
+        if (!prepareClassFields(semanticClass) || !prepareClassFunctions(semanticClass) || !prepareClassJvmMethods(semantic, semanticClass)) {
             return 0;
         }
     }
 
-    if (!prepareClassFields(mainClass) || !prepareClassFunctions(mainClass)) {
+    if (!prepareClassFields(mainClass) || !prepareClassFunctions(mainClass) || !prepareClassJvmMethods(semantic, mainClass) || !prepareEntryPoint(mainClass, mainFunc)) {
         return 0;
     }
 
