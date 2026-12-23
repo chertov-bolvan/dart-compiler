@@ -239,6 +239,17 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         if (expr->castConstNum != 0)
             checkcast_J(bytes, expr->castConstNum);
     }
+    else if ((expr->type == AddAssignType || expr->type == SubAssignType || expr->type == MulAssignType || expr->type == DivAssignType || expr->type == IntDivAssignType || expr->type == ModAssignType) && expr->left->type == IdType && expr->left->local != NULL) {
+        compileExpr(bytes, expr->left);
+        compileExpr(bytes, expr->right);
+        invokevirtual_J(bytes, expr->methodConstNum);
+
+        if (expr->castConstNum != 0)
+            checkcast_J(bytes, expr->castConstNum);
+
+        dup_J(bytes);
+        astore_J(bytes, expr->left->local->jvmSlot);
+    }
 }
 
 
