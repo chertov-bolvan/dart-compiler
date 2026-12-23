@@ -105,7 +105,7 @@ void compileMethodBody(FILE* file, SemanticFunc* semanticFunc) {
     arrfree(attribute.values);
 }
 
-void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
+void compileStmnt(Bytes* bytes, StmtNode* stmnt, SemanticFunc* semanticFunc) {
     if (stmnt == NULL || stmnt->type == EmptyType)
         return;
 
@@ -115,19 +115,26 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
         if (expr != NULL)
             compileExpr(bytes, expr);
 
-        //TODO потом сделать проверку на возвращаемое значение (void в частности)
-        if (expr == NULL /*или если возвращает воид*/)
+        if (semanticFunc->returnType->type == SemanticTypeVoid) {
+            if (expr != NULL && expr->semanticType->type != SemanticTypeVoid)
+                pop_J(bytes);
+
             return_J(bytes);
-        else 
+        }
+        else {
+            if (expr == NULL)
+                aconst_null_J(bytes);
+                
             areturn_J(bytes);
+        }
     }
     else if (stmnt->type == ExprType) {
         ExprNode* expr = stmnt->exprNode;
 
         compileExpr(bytes, expr);
         
-        // if (expr тип не равно воид)
-        //      pop_J(bytes);
+        if (expr->semanticType->type != SemanticTypeVoid)
+            pop_J(bytes);
     }
     else if (stmnt->type == IfType) {
         Bytes trueCode = {0};
@@ -137,12 +144,12 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
 
         StmtNode* currentStmnt = stmnt->trueBranch;
         while (currentStmnt != NULL) {
-            compileStmnt(&trueCode, currentStmnt);
+            compileStmnt(&trueCode, currentStmnt, semanticFunc);
             currentStmnt = currentStmnt->next;
         }
         currentStmnt = stmnt->falseBranch;
         while (currentStmnt != NULL) {
-            compileStmnt(&falseCode, currentStmnt);
+            compileStmnt(&falseCode, currentStmnt, semanticFunc);
             currentStmnt = currentStmnt->next;
         }
         goto_J(&trueCode, 3 + size_B(falseCode));
@@ -166,7 +173,7 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
 
         StmtNode* currentStmnt = stmnt->body;
         while (currentStmnt != NULL) {
-            compileStmnt(&bodyCode, currentStmnt);
+            compileStmnt(&bodyCode, currentStmnt, semanticFunc);
             currentStmnt = currentStmnt->next;
         }
 
@@ -181,7 +188,7 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt) {
     }
     else if (stmnt->type == BlockType) {
         for (StmtNode* currentStmnt = stmnt->body; currentStmnt != NULL; currentStmnt = currentStmnt->next)
-            compileStmnt(bytes, currentStmnt);
+            compileStmnt(bytes, currentStmnt, semanticFunc);
     }
     else if (stmnt->type == VarDeclType) {
         for (VarDeclaratorNode* var = stmnt->varDeclNode->declarators; var != NULL; var = var->next) {
@@ -272,7 +279,7 @@ void buildMethodBody(Bytes* bytes, SemanticFunc* semanticFunc) {
         stmnt = body->body;
 
     while (stmnt != NULL) {
-        compileStmnt(bytes, stmnt);
+        compileStmnt(bytes, stmnt, semanticFunc);
         stmnt = stmnt->next;
     }
 }

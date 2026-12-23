@@ -27,7 +27,7 @@ void compileClass(SemanticClass* semanticClass);
 void compileField(FILE* file, SemanticVar* semanticVar);
 void compileMethod(FILE* file, SemanticFunc* semanticFunc);
 void compileMethodBody(FILE* file, SemanticFunc* semanticFunc);
-void compileStmnt(Bytes* bytes, StmtNode* stmnt);
+void compileStmnt(Bytes* bytes, StmtNode* stmnt, SemanticFunc* semanticFunc);
 void compileExpr(Bytes* bytes, ExprNode* expr);
 
 void writeConstantPool(FILE* file, ConstantsTable* constantsTable);
