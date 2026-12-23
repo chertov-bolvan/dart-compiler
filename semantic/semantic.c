@@ -4063,6 +4063,91 @@ int prepareBaseFunctions(SemanticProgram* semantic) {
 }
 
 
+// Создание служебного SemanticFunc
+SemanticFunc* createGeneratedFunction(SemanticClass* owner, const char* name, SemanticFuncType type, SemanticType* returnType, int isStatic) {
+    SemanticFunc* func = calloc(1, sizeof(SemanticFunc));
+
+    func->owner = owner;
+    func->name = name;
+    func->type = type;
+    func->returnType = returnType;
+    func->isStatic = isStatic;
+    func->signatureValid = 1;
+
+    func->jvmOwnerName = owner->classJvmName;
+
+    return func;
+}
+
+
+// Создание геттера или сеттера по умолчанию
+SemanticFunc* createDefaultAccessor(SemanticProgram* semantic, SemanticVar* field, SemanticFuncType type) {
+    SemanticType* returnType = type == SemanticSetter ? getSemanticType(semantic, SemanticTypeVoid, NULL, NULL) : field->type;
+
+    SemanticFunc* func = createGeneratedFunction(field->owner, field->varDecl->id, type, returnType, 0);
+
+    if (func == NULL) {
+        return NULL;
+    }
+
+    func->accessField = field;
+
+    if (type == SemanticSetter) {
+        SemanticParam* param = calloc(1, sizeof(SemanticParam));
+        LocalDeclaration* local = calloc(1, sizeof(LocalDeclaration));
+
+        param->paramNode = createParam(NULL, "value", RequiredPositionalType, NULL);
+
+        param->type = field->type;
+        param->local = local;
+
+        local->name = "value";
+        local->type = field->type;
+        local->isDeclared = 1;
+
+        if (!mapInsert(&func->parameters, "value", param)) {
+            return NULL;
+        }
+
+        arrput(func->locals, local);
+    }
+
+    if (!prepareUserFunctionSignature(field->owner, func) || !assignLocalSlots(func)) {
+        return NULL;
+    }
+
+    return func;
+}
+
+
+// Подготовка всех неявных геттеров и сеттеров
+int prepareDefaultAccessors(SemanticProgram* semantic, SemanticClass* owner) {
+    for (size_t i = 0; i < mapSize(&owner->fields); i++) {
+        SemanticVar* field = mapValueAt(&owner->fields, i);
+
+        if (field->isStatic) {
+            continue;
+        }
+
+        field->defaultGetter = createDefaultAccessor(semantic, field, SemanticGetter);
+
+        if (field->defaultGetter == NULL) {
+            return 0;
+        }
+
+        arrput(owner->jvmMethods, field->defaultGetter);
+
+        if (field->modifier == NoModifier) {
+            field->defaultSetter = createDefaultAccessor(semantic, field, SemanticSetter);
+
+            if (field->defaultSetter == NULL) {
+                return 0;
+            }
+        }
+    }
+
+    return 1;
+}
 
 
 
