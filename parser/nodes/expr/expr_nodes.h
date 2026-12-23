@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include "../type/type_nodes.h"
 #include "../global_id.h"
 

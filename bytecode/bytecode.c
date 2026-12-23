@@ -200,6 +200,21 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         aconst_null_J(bytes);
     else if (expr->type == IdType && expr->local != NULL)
         aload_J(bytes, expr->local->jvmSlot);
+    else if (expr->type == IntType || expr->type == DoubleType || expr->type == BoolType || expr->type == StringType) {
+        new_J(bytes, expr->classConstNum);
+        dup_J(bytes);
+
+        if (expr->type == IntType || expr->type == DoubleType)
+            ldc2_w_J(bytes, expr->valueConstNum);
+        else if (expr->type == BoolType)
+            iconst_J(bytes, expr->boolValue ? 1 : 0);
+        else if (expr->valueConstNum <= UINT8_MAX)
+            ldc_J(bytes, expr->valueConstNum);
+        else 
+            ldc_w_J(bytes, expr->valueConstNum);
+
+        invokespecial_J(bytes, expr->constructConstNum);
+    }
 }
 
 
