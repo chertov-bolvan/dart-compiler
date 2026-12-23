@@ -391,6 +391,13 @@ void astore_J(Bytes* bytes, int8_t localVarIndex) {
     appendByte_B(bytes, localVarIndex);
 }
 
+// инкремент
+void iinc_J(Bytes* bytes, uint8_t localVarIndex, int8_t value) {
+    appendByte_B(bytes, 0x84);
+    appendByte_B(bytes, localVarIndex);
+    appendByte_B(bytes, value);
+}
+
 
 void pop_J(Bytes* bytes) {
     appendByte_B(bytes, 0x57);
@@ -404,6 +411,25 @@ void dup2_J(Bytes* bytes) {
     appendByte_B(bytes, 0x5C);
 }
 
+// снимает с вершины стека содержащееся там значение. одно для long и double, два для остальных.
+void pop2_J(Bytes* bytes) {
+    appendByte_B(bytes, 0x58);
+}
+
+// дублирует верхнее значение со стека и вставляет ее на 2 значения глубже. Значение может быть любым кроме long и double.
+void dup_x1_J(Bytes* bytes) {
+    appendByte_B(bytes, 0x5A);
+}
+
+// дублирует верхнее значение со стека и вставляет ее на 3 значения глубже. Для long и double глубина будет 2.
+void dup_x2_J(Bytes* bytes) {
+    appendByte_B(bytes, 0x5B);
+}
+
+// меняет местами два верхних значений на стеке. Значение может быть любым кроме long и double.
+void swap_J(Bytes* bytes) {
+    appendByte_B(bytes, 0x5F);
+}
 
 
 void iadd_J(Bytes* bytes) {
@@ -422,6 +448,15 @@ void idiv_J(Bytes* bytes) {
     appendByte_B(bytes, 0x6C);
 }
 
+
+// преобразование данных
+void i2l_J(Bytes* bytes) {
+    appendByte_B(bytes, 0x85);
+}
+
+void i2d_J(Bytes* bytes) {
+    appendByte_B(bytes, 0x87);
+}
 
 
 void if_icmpeq_J(Bytes* bytes, int16_t shift) {
@@ -503,9 +538,41 @@ void goto_J(Bytes* bytes, int16_t shift) {
 }
 
 
-// тут может быть работа с массивом
+// перейти, если это null
+void ifnull_J(Bytes* bytes, int16_t shift) {
+    appendByte_B(bytes, 0xC6);
+    appendTwoByte_B(bytes, shift);
+}
 
-//
+void ifnonnull_J(Bytes* bytes, int16_t shift) {
+    appendByte_B(bytes, 0xC7);
+    appendTwoByte_B(bytes, shift);
+}
+
+// ничего не выполняет
+void nop_J(Bytes* bytes) {
+    appendByte_B(bytes, 0x00);
+}
+
+
+void anewarray_J(Bytes* bytes, int16_t classConstNum) {  // создать массив 
+    appendByte_B(bytes, 0xBD);
+    appendTwoByte_B(bytes, classConstNum);
+}
+
+void arraylength_J(Bytes* bytes) {   // длина массива 
+    appendByte_B(bytes, 0xBE);
+}
+
+void aaload_J(Bytes* bytes) {        // получить ссылку на массив 
+    appendByte_B(bytes, 0x32);
+}
+
+void aastore_J(Bytes* bytes) {       // записать ссылку на массив 
+    appendByte_B(bytes, 0x53);
+}
+
+
 
 void new_J(Bytes* bytes, int16_t classConstNum) {
     appendByte_B(bytes, 0xBB);
@@ -519,6 +586,18 @@ void getfield_J(Bytes* bytes, int16_t constFrefNum) {
 
 void putfield_J(Bytes* bytes, int16_t constFrefNum) {
     appendByte_B(bytes, 0xB5);
+    appendTwoByte_B(bytes, constFrefNum);
+}
+
+// получить статическое поле класса и кладет его не стек
+void getstatic_J(Bytes* bytes, int16_t constFrefNum) {
+    appendByte_B(bytes, 0xB2);
+    appendTwoByte_B(bytes, constFrefNum);
+}
+
+// записывает значение в статическое поле класса 
+void putstatic_J(Bytes* bytes, int16_t constFrefNum) {
+    appendByte_B(bytes, 0xB3);
     appendTwoByte_B(bytes, constFrefNum);
 }
 
