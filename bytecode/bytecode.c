@@ -229,6 +229,16 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         dup_J(bytes);
         astore_J(bytes, expr->left->local->jvmSlot);
     }
+    else if (expr->type == AddType || expr->type == MinusType || expr->type == MulType || expr->type == DivType || expr->type == IntDivType || expr->type == ModType || expr->type == UminusType) {
+        if (expr->type != UminusType)
+            compileExpr(bytes, expr->left);
+        
+        compileExpr(bytes, expr->right);
+        invokevirtual_J(bytes, expr->methodConstNum);
+
+        if (expr->castConstNum != 0)
+            checkcast_J(bytes, expr->castConstNum);
+    }
 }
 
 
