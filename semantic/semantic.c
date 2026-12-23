@@ -31,6 +31,9 @@ ExprState checkAssignable(SemanticContext* context, SemanticType* value, Semanti
 void freeMapValues(Map* map);
 
 
+const char* getCallJvmDescriptor(SemanticCall* call);
+
+
 
 void duplicateDefinition(const char* id) {
     fprintf(stderr, "The name '%s' is already defined.\n", id);
@@ -3764,6 +3767,197 @@ int prepareClassFields(SemanticClass* owner) {
 
     return 1;
 }
+
+
+int isOptionalParameter(SemanticParam* param) {
+    ParamType type = param->paramNode->paramType;
+
+    return type == OptionalPositionType || OptionalNamedType;
+}
+
+
+// Создание jvm-имени
+const char* getUserJvmName(SemanticFuncType type, const char* name, int isStatic) {
+    if (type == SemanticConstructor) {
+        return "<init>";
+    }
+
+    if (type == SemanticFunction && strcmp(name, "main") == 0) {
+        return "main";
+    }
+
+    if (!isStatic && type == SemanticMethod && strcmp(name, "toString") == 0) {
+        return "dartToString";
+    }
+
+    if (!isStatic && type == SemanticGetter && strcmp(name, "hashCode") == 0) {
+        return "dartHashCode";
+    }
+
+    const char* prefix;
+
+    if (type == SemanticGetter) {
+        prefix = isStatic ? "^sget$" : "^get$";
+    }
+    else if (type == SemanticSetter) {
+        prefix = isStatic ? "^sset$" : "^set$";
+    }
+    else {
+        prefix = isStatic ? "^s$" : "^m$";
+    }
+
+    size_t size = strlen(prefix) + strlen(name) + 1;
+    char* jvmName = malloc(size);
+
+    snprintf(jvmName, size, "%s%s", prefix, name);
+
+    return jvmName;
+}
+
+
+// Создание полного дескриптора функции
+char* getFunctionDescriptor(SemanticFunc* func, size_t paramCount) {
+    size_t additional = func->jvmOptionalCount + func->jvmConstructorMarkers;
+
+    char* parts[256];
+    size_t count = 0;
+
+    size_t size = additional + 3;
+
+    while (count <= paramCount) {
+        SemanticType* type;
+
+        if (count < paramCount) {
+            SemanticParam* param = mapValueAt(&func->parameters, count);
+
+            type = param->type;
+        }
+        else {
+            type = func->returnType;
+        }
+
+        parts[count] = getDescriptor(type);
+
+        if (parts[count] == NULL) {
+            break;
+        }
+
+        size += strlen(parts[count]);
+
+        count++;
+    }
+
+    char* descriptor = NULL;
+
+    if (count == paramCount + 1) {
+        descriptor = malloc(size);
+
+        char* p = descriptor;
+        *p++ = '(';
+        
+        for (size_t i = 0; i < paramCount; i++) {
+            size_t len = strlen(parts[i]);
+
+            memcpy(p, parts[i], len);
+            p += len;
+        }
+
+        memset(p, 'Z', func->jvmOptionalCount);
+        p += func->jvmOptionalCount;
+
+        memset(p, 'I', func->jvmConstructorMarkers);
+        p += func->jvmConstructorMarkers;
+
+        *p++ = ')';
+
+        strcpy(p, parts[paramCount]);
+    }
+
+    return descriptor;
+}
+
+
+// Подготовка пользовательских функций
+int prepareUserFunctionSignature(SemanticClass* owner, SemanticFunc* func) {
+    func->jvmOwnerName = owner->classJvmName;
+    func->jvmName = getUserJvmName(func->type, func->name, func->isStatic);
+
+    if (func->jvmName == NULL) {
+        return 0;
+    }
+
+    size_t count = mapSize(&func->parameters);
+    size_t optionalCount = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        SemanticParam* param = mapValueAt(&func->parameters, i);
+
+        if (isOptionalParameter(param)) {
+            optionalCount++;
+        }
+    }
+
+    func->jvmOptionalCount = optionalCount;
+    func->jvmDescriptor = getFunctionDescriptor(func, count);
+
+    return func->jvmDescriptor != NULL;
+}
+
+
+// Подготовка встроенных функций
+int prepareBuiltInFunction(SemanticFunc* func) {
+    if (func->type == SemanticConstructor) {
+        func->jvmName = "<init>";
+        func->jvmOwnerName = func->owner->classJvmName;
+    }
+
+    size_t count = mapSize(&func->parameters);
+
+    for (size_t i = 0; i < count; i++) {
+        SemanticParam* param = mapValueAt(&func->parameters, i);
+
+        param->jvmPresenceSlot = -1;
+    }
+
+    if (func->jvmDescriptor == NULL) {
+        func->jvmDescriptor = getFunctionDescriptor(func, count);
+    }
+
+    if (func->jvmDescriptor == NULL) {
+        return 0;
+    }
+
+    if (count > 0) {
+        SemanticParam* last = mapValueAt(&func->parameters, count - 1);
+
+        if (last->paramNode->paramType == OptionalPositionType) {
+            func->jvmShortDescriptor = getFunctionDescriptor(func, count - 1);
+
+            if (func->jvmShortDescriptor == NULL) {
+                return 0;
+            }
+        }
+    }
+
+    return 1;
+}
+
+
+// Выбор дескриптора конкретного вызова
+const char* getCallJvmDescriptor(SemanticCall* call) {
+    SemanticFunc* target = call->target;
+
+    if (target->jvmShortDescriptor != NULL) {
+        size_t count = mapSize(&target->parameters);
+
+        if (call->argsByParam[count - 1] == NULL) {
+            return target->jvmShortDescriptor;
+        }
+    }
+
+    return target->jvmDescriptor;
+}
+
 
 
 

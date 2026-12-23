@@ -186,6 +186,8 @@ typedef struct SemanticParam {
     LocalDeclaration* local;
 
     int isListElement;
+
+    int jvmPresenceSlot;
 } SemanticParam;
 
 
@@ -214,6 +216,10 @@ typedef struct SemanticFunc {
     const char* jvmName;
     const char* jvmOwnerName;
     const char* jvmDescriptor;
+
+    uint16_t jvmOptionalCount; // счетчик гойды
+    uint16_t jvmConstructorMarkers;
+    const char* jvmShortDescriptor;
 
     int returnsListElement;
 
