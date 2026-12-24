@@ -37,6 +37,7 @@ public class DartList extends DartObject {
 
 
 
+
     // геттеры
 
     public DartInt length() {
@@ -234,5 +235,28 @@ public class DartList extends DartObject {
         }
 
         return getTypeName(value.getClass(), 0);
+    }
+
+
+    private static boolean matchesListType(DartObject value, Class<? extends DartObject> elementClass, int depth) {
+        return value instanceof DartList && ((DartList)value).isListOf(elementClass, depth);
+    }
+
+    public static DartBool isTypedList(DartObject value, Class<? extends DartObject> elementClass, int depth) {
+        return new DartBool(matchesListType(value, elementClass, depth));
+    }
+
+    public static DartBool isNotTypedList(DartObject value, Class<? extends DartObject> elementClass, int depth) {
+        return new DartBool(!matchesListType(value, elementClass, depth));
+    }
+
+    public static DartList castToTypedList(DartObject value, Class<? extends DartObject> elementClass, int depth) {
+        if (value == null)
+            return null;
+
+        if (!matchesListType(value, elementClass, depth))
+            throw new ClassCastException();
+
+        return (DartList) value;
     }
 }

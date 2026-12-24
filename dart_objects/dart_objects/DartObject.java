@@ -38,4 +38,11 @@ public class DartObject {
     public static DartBool notEqualValue(DartObject left, DartObject right) {
         return new DartBool(!equalValue(left,right).getValue());
     }
+
+    public static DartObject castToNull(DartObject value) {
+        if (value != null)
+            throw new ClassCastException();
+
+        return null;
+    }
 }

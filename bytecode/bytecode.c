@@ -314,6 +314,83 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         arrfree(rightCode.values);
         invokespecial_J(bytes, expr->constructConstNum);
     }
+    else if (expr->type == TernaryOperatorType) {
+        Bytes trueCode = {0};
+        Bytes falseCode = {0};
+
+        compileExpr(&trueCode, expr->center);
+        compileExpr(&falseCode, expr->right);
+
+        if (expr->semanticType->type == SemanticTypeVoid) {
+            if (expr->center->semanticType->type != SemanticTypeVoid)
+                pop_J(&trueCode);
+
+            if (expr->right->semanticType->type != SemanticTypeVoid)
+                pop_J(&falseCode);
+        }
+
+        compileExpr(bytes, expr->left);
+        invokevirtual_J(bytes, expr->methodConstNum);
+
+        ifeq_J(bytes, 3 + size_B(trueCode) + 3);
+
+        append_B(bytes, &trueCode);
+        goto_J(bytes, 3 + size_B(falseCode));
+
+        append_B(bytes, &falseCode);
+
+        arrfree(trueCode.values);
+        arrfree(falseCode.values);
+    }
+    else if (expr->type == IsType || expr->type == NIsType || expr->type == AsType) {
+        SemanticType* targetType = expr->typeNode->semanticType;
+
+        if (targetType->type == SemanticTypeArray) {
+            compileExpr(bytes, expr->left);
+
+            if (expr->castConstNum == 0)
+                aconst_null_J(bytes);
+            else
+                ldc_w_J(bytes, expr->castConstNum);
+
+            ldc_w_J(bytes, expr->valueConstNum);
+            invokestatic_J(bytes, expr->methodConstNum);
+        }
+        else if (expr->type == AsType) {
+            compileExpr(bytes, expr->left);
+
+            if (targetType->type == SemanticTypeNull) {
+                invokestatic_J(bytes, expr->methodConstNum);
+                pop_J(bytes);
+                aconst_null_J(bytes);
+            }
+            else
+                checkcast_J(bytes, expr->castConstNum);
+        }
+        else {
+            new_J(bytes, expr->classConstNum);
+            dup_J(bytes);
+            compileExpr(bytes, expr->left);
+
+            if (targetType->type == SemanticTypeNull) {
+                ifnull_J(bytes, 7);
+                iconst_J(bytes, 0);
+                goto_J(bytes, 4);
+                iconst_J(bytes, 1);
+            }
+            else if (strcmp(targetType->semanticClass->classJvmName, "dart_objects/DartObject") == 0) {
+                pop_J(bytes);
+                iconst_J(bytes, 1);
+            }
+            else
+                instanceof_J(bytes, expr->castConstNum);
+
+            invokespecial_J(bytes, expr->constructConstNum);
+
+            if (expr->type == NIsType)
+                invokevirtual_J(bytes, expr->methodConstNum);
+        }
+    }
 }
 
 
