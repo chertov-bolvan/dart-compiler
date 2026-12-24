@@ -4253,6 +4253,99 @@ int prepareClassJvmMethods(SemanticProgram* semantic, SemanticClass* owner) {
 }
 
 
+// Подготовка констант точки входа (main(String[] args))
+int prepareMainEntryConstants(SemanticProgram* semantic, ConstantsTable* table, SemanticFunc* entry) {
+    SemanticFunc* mainFunc = entry->mainFunction;
+    MainFuncConstants* refs = &entry->mainFuncConstants;
+
+    refs->mainMethodConstNum = addMref_CT(table, mainFunc->jvmOwnerName, mainFunc->jvmName, mainFunc->jvmDescriptor);
+
+    if (mapSize(&mainFunc->parameters) == 0) {
+        return 1;
+    }
+
+    SemanticClass* listClass = mapGet(&semantic->baseClasses, "List");
+    SemanticClass* stringClass = mapGet(&semantic->baseClasses, "String");
+
+    if (listClass == NULL || stringClass == NULL) {
+        return 0;
+    }
+
+    SemanticFunc* addMethod = mapGet(&listClass->methods, "add");
+
+    if (addMethod == NULL) {
+        return 0;
+    }
+
+    refs->listClassConstNum = addClass_CT(table, listClass->classJvmName);
+    refs->stringClassConstNum = addClass_CT(table, stringClass->classJvmName);
+
+    refs->listConstructorConstNum = addMref_CT(table, listClass->classJvmName, "<init>", "(Ljava/lang/Class;I)V");
+    refs->stringConstructorConstNum = addMref_CT(table, stringClass->classJvmName, "<init>", "(Ljava/lang/String;)V");
+
+    refs->listAddConstNum = addMref_CT(table, addMethod->jvmOwnerName, addMethod->jvmName,  addMethod->jvmDescriptor);
+
+    return 1;
+}
+
+
+// Подготовка констант методов
+int prepareMethodConstants(SemanticProgram* semantic, ConstantsTable* table, SemanticFunc* func) {
+    func->nameConstNum = addUtf8_CT(table, func->jvmName);
+    func->descriptorConstNum = addUtf8_CT(table, func->jvmDescriptor);
+
+    if (func->type == SemanticConstructor) {
+        SemanticCall* call = func->superCall;
+
+        if (call == NULL || call->target == NULL) {
+            return 0;
+        }
+
+        func->parentConstructorConstNum = addMref_CT(table, call->target->jvmOwnerName, call->target->jvmName, getCallJvmDescriptor(call));
+    }
+    else if (func->type == SemanticMainFunction) {
+        return prepareMainEntryConstants(semantic, table, func);
+    }
+
+    return 1;
+}
+
+
+// Подготовка таблицы констант класса
+int prepareClassConstants(SemanticProgram* semantic, SemanticClass* owner) {
+    ConstantsTable* table = calloc(1, sizeof(ConstantsTable));
+
+    owner->constantsTable = table;
+    owner->thisClassConstNum = addClass_CT(table, owner->classJvmName);
+
+    if (owner->parent != NULL) {
+        owner->parentClassConstNum = addClass_CT(table, owner->parent->classJvmName);
+    }
+
+    owner->codeNameConstNum = addUtf8_CT(table, "Code");
+
+    for (size_t i = 0; i < mapSize(&owner->fields); i++) {
+        SemanticVar* field = mapValueAt(&owner->fields, i);
+
+        field->nameConstNum = addUtf8_CT(table, field->varDecl->id);
+        field->descriptorConstNum = addUtf8_CT(table, field->jvmDescriptor);
+
+        field->fieldRefConstNum = addFref_CT(table, field->jvmOwnerName, field->varDecl->id, field->jvmDescriptor);
+    }
+
+    for (size_t i = 0; i < arrlenu(owner->jvmMethods); i++) {
+        SemanticFunc* func = owner->jvmMethods[i];
+
+        if (!prepareMethodConstants(semantic, table, func)) {
+            return 0;
+        }
+    }
+
+    return 1;
+
+}
+
+
 
 
 // ----область видимости----
@@ -5007,6 +5100,18 @@ int octavia_stage4(SemanticProgram* semantic) {
         return 0;
     }
 
+    for (size_t i = 0; i < mapSize(&semantic->classes); i++) {
+        SemanticClass* semanticClass = mapValueAt(&semantic->classes, i);
+
+        if (!prepareClassConstants(semantic, semanticClass)) {
+            return 0;
+        }
+    }
+
+    if (!prepareClassConstants(semantic, mainClass)) {
+        return 0;
+    }
+
     semantic->mainClass = mainClass;
     semantic->mainFunc = mainFunc;
 
@@ -5086,33 +5191,33 @@ uint16_t add_CT(ConstantsTable* table, JvmConstant constant) {
     return i+1;
 }
 
-uint16_t addUtf8_CT(ConstantsTable* table, char* str) {
+uint16_t addUtf8_CT(ConstantsTable* table, const char* str) {
     return add_CT(table, utf8(str));
 }
 
-uint16_t addClass_CT(ConstantsTable* table, char* className) {
+uint16_t addClass_CT(ConstantsTable* table, const char* className) {
     uint16_t classConstNum = add_CT(table, utf8(className));
     return add_CT(table, classConst(classConstNum));
 }
 
-uint16_t addStr_CT(ConstantsTable* table, char* strConstant) {
+uint16_t addStr_CT(ConstantsTable* table, const char* strConstant) {
     uint16_t strConstNum = add_CT(table, utf8(strConstant));
     return add_CT(table, str(strConstNum));
 }
 
-uint16_t addNt_CT(ConstantsTable* table, char* name, char* descriptor) {
+uint16_t addNt_CT(ConstantsTable* table, const char* name, const char* descriptor) {
     uint16_t nameConstNum = addUtf8_CT(table, name);
     uint16_t descriptorConstNum = addUtf8_CT(table, descriptor);
     return add_CT(table, nt(nameConstNum, descriptorConstNum));
 }
 
-uint16_t addFref_CT(ConstantsTable* table, char* className, char* name, char* descriptor) {
+uint16_t addFref_CT(ConstantsTable* table, const char* className, const char* name, const char* descriptor) {
     uint16_t classConstNum = addClass_CT(table, className);
     uint16_t ntConstNum = addNt_CT(table, name, descriptor);
     return add_CT(table, fref(classConstNum, ntConstNum));
 }
 
-uint16_t addMref_CT(ConstantsTable* table, char* className, char* name, char* descriptor) {
+uint16_t addMref_CT(ConstantsTable* table, const char* className, const char* name, const char* descriptor) {
     uint16_t classConstNum = addClass_CT(table, className);
     uint16_t ntConstNum = addNt_CT(table, name, descriptor);
     return add_CT(table, mref(classConstNum, ntConstNum));
@@ -5121,7 +5226,7 @@ uint16_t addMref_CT(ConstantsTable* table, char* className, char* name, char* de
 
 // ---- Реализация функций для JvmConstant ----
 
-JvmConstant utf8(char* str) {
+JvmConstant utf8(const char* str) {
     JvmConstant result = {0};
     result.type = UTF8;
     result.utf8Value = strdup(str);

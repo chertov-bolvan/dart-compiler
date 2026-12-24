@@ -146,6 +146,8 @@ typedef struct SemanticClass {
     struct SemanticFunc* unnamedConstructor;
 
     uint16_t codeNameConstNum;
+    uint16_t thisClassConstNum;
+    uint16_t parentClassConstNum;
     ConstantsTable* constantsTable;
 
     const char* className;
@@ -168,6 +170,7 @@ typedef struct SemanticVar {
 
     uint16_t nameConstNum;
     uint16_t descriptorConstNum;
+    uint16_t fieldRefConstNum;
 
     struct SemanticType* type;    
 
@@ -193,6 +196,19 @@ typedef struct SemanticParam {
 
     int jvmPresenceSlot;
 } SemanticParam;
+
+
+typedef struct MainFuncConstants {
+    uint16_t mainMethodConstNum;
+
+    uint16_t listClassConstNum;
+    uint16_t listConstructorConstNum;
+
+    uint16_t stringClassConstNum;
+    uint16_t stringConstructorConstNum;
+
+    uint16_t listAddConstNum;
+} MainFuncConstants;
 
 
 typedef struct SemanticFunc {
@@ -228,6 +244,7 @@ typedef struct SemanticFunc {
     SemanticVar* accessField;
 
     struct SemanticFunc* mainFunction;
+    struct MainFuncConstants mainFuncConstants;
 
     int returnsListElement;
 
@@ -362,12 +379,12 @@ struct ConstantsTable {
     char* getDescriptor(SemanticType* type); 
 
     uint16_t add_CT(ConstantsTable* table, JvmConstant constant);
-    uint16_t addUtf8_CT(ConstantsTable* table, char* str);
-    uint16_t addClass_CT(ConstantsTable* table, char* className);
-    uint16_t addStr_CT(ConstantsTable* table, char* strConstant);
-    uint16_t addNt_CT(ConstantsTable* table, char* name, char* descriptor);
-    uint16_t addFref_CT(ConstantsTable* table, char* className, char* name, char* descriptor);
-    uint16_t addMref_CT(ConstantsTable* table, char* className, char* name, char* descriptor);
+    uint16_t addUtf8_CT(ConstantsTable* table, const char* str);
+    uint16_t addClass_CT(ConstantsTable* table, const char* className);
+    uint16_t addStr_CT(ConstantsTable* table, const char* strConstant);
+    uint16_t addNt_CT(ConstantsTable* table, const char* name, const char* descriptor);
+    uint16_t addFref_CT(ConstantsTable* table, const char* className, const char* name, const char* descriptor);
+    uint16_t addMref_CT(ConstantsTable* table, const char* className, const char* name, const char* descriptor);
 
 
 typedef enum JvmConstantType {
