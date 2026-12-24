@@ -277,6 +277,16 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
             astore_J(bytes, target->local->jvmSlot);
         }
     }
+    else if (expr->type == LessType || expr->type == GreaterType || expr->type == LEqType || expr->type == GEqType) {
+        compileExpr(bytes, expr->left);
+        compileExpr(bytes, expr->right);
+        invokevirtual_J(bytes, expr->methodConstNum);
+    }
+    else if (expr->type == EqEqType || expr->type == NEqType) {
+        compileExpr(bytes, expr->left);
+        compileExpr(bytes, expr->right);
+        invokestatic_J(bytes, expr->methodConstNum);
+    }
 }
 
 

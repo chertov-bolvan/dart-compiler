@@ -26,4 +26,16 @@ public class DartObject {
     public DartBool equal(DartObject other) {
         return new DartBool(this == other);
     }
+
+
+    public static DartBool equalValue(DartObject left, DartObject right) {
+        if (left == null || right == null)
+            return new DartBool(left == right);
+
+        return left.equal(right);
+    }
+
+    public static DartBool notEqualValue(DartObject left, DartObject right) {
+        return new DartBool(!equalValue(left,right).getValue());
+    }
 }
