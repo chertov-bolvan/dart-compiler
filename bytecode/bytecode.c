@@ -287,6 +287,33 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         compileExpr(bytes, expr->right);
         invokestatic_J(bytes, expr->methodConstNum);
     }
+    else if (expr->type == NotType) {
+        compileExpr(bytes, expr->right);
+        invokevirtual_J(bytes, expr->methodConstNum);
+    }
+    else if (expr->type == LogAndType || expr->type == LogOrType) {
+        new_J(bytes, expr->classConstNum);
+        dup_J(bytes);
+
+        Bytes rightCode = {0};
+        compileExpr(&rightCode, expr->right);
+        invokevirtual_J(&rightCode, expr->methodConstNum);
+
+        compileExpr(bytes, expr->left);
+        invokevirtual_J(bytes, expr->methodConstNum);
+
+        if (expr->type == LogAndType)
+            ifne_J(bytes, 7);
+        else
+            ifeq_J(bytes, 7);
+
+        iconst_J(bytes, expr->type == LogOrType ? 1 : 0);
+        goto_J(bytes, 3 + size_B(rightCode));
+
+        append_B(bytes, &rightCode);
+        arrfree(rightCode.values);
+        invokespecial_J(bytes, expr->constructConstNum);
+    }
 }
 
 

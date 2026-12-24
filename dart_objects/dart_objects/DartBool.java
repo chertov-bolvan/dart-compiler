@@ -24,6 +24,10 @@ public class DartBool extends DartObject{
         return new DartBool(this.value || other.value);
     }
 
+    public DartBool not() {
+        return new DartBool(!value);
+    }
+
     @Override
     public DartBool equal(DartObject other) {
         return new DartBool(other instanceof DartBool && value == ((DartBool) other).value);
