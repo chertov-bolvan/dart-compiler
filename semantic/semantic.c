@@ -4311,6 +4311,142 @@ int prepareMethodConstants(SemanticProgram* semantic, ConstantsTable* table, Sem
 }
 
 
+// Подготовка индексов констант классов-оболочек
+void prepareDefaultConstants(ConstantsTable* table, ExprNode* expr, const char* className, const char* descriptor) {
+    expr->classConstNum = addClass_CT(table, className);
+    expr->constructConstNum = addMref_CT(table, className, "<init>", descriptor);
+}
+
+
+// Возврат имени jvm-метода арифметических операций
+const char* getJvmArithmeticName(ExprNodeType type) {
+    if (type == AddType || type == AddAssignType || type == IncPrefixType || type == IncPostfixType) {
+        return "add";
+    }
+    else if (type == MinusType || type == SubAssignType || type == DecPrefixType || type == DecPostfixType) {
+        return "sub";
+    }
+    else if (type == MulType || type == MulAssignType) {
+        return "mul";
+    }
+    else if (type == DivType || type == DivAssignType) {
+        return "div";
+    }
+    else if (type == ModType || type == ModAssignType) {
+        return "mod";
+    }
+    else if (type == IntDivType || type == IntDivAssignType) {
+        return "intDiv";
+    }
+    else if (type == UminusType) {
+        return "negation";
+    }
+    else {
+        return NULL;
+    }
+}
+
+
+// Подготовка jvm-метода для арифметической операции
+void prepareArithmeticConstants(ConstantsTable* table, ExprNode* expr, const char* name) {
+    int isPrefix = expr->type == IncPrefixType || expr->type == DecPrefixType;
+    int isPostfix = expr->type == IncPostfixType || expr->type == DecPostfixType;
+    int isUnaryMinus = expr->type == UminusType;
+
+    ExprNode* receiver = isPrefix || isUnaryMinus ? expr->right : expr->left;
+
+    if (isPrefix || isPostfix) {
+        prepareDefaultConstants(table, expr, "dart_objects/DartInt", "(J)V");
+        expr->valueConstNum = add_CT(table, int64(1));
+    }
+
+    if (receiver->semanticType->type == SemanticTypeString) {
+        int isMul = expr->type == MulType || expr->type == MulAssignType;
+
+        const char* opName = isMul ? "mulNewString" : "addNewString";
+        const char* descriptor = isMul ? "(Ldart_objects/DartInt;)Ldart_objects/DartString;" : "(Ldart_objects/DartString;)Ldart_objects/DartString;";
+
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartString", opName, descriptor);
+
+        return;
+    }
+
+    if (receiver->semanticType->type == SemanticTypeArray) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", "addNewList", "(Ldart_objects/DartList;)Ldart_objects/DartList;");
+
+        return;
+    }
+
+    const char* descriptor = isUnaryMinus ? "()Ldart_objects/DartNum;" : "(Ldart_objects/DartNum;)Ldart_objects/DartNum;";
+
+    expr->methodConstNum = addMref_CT(table, "dart_objects/DartNum", name, descriptor);
+
+    SemanticType* result = expr->semanticType;
+    if (result->type == SemanticTypeInt || result->type == SemanticTypeDouble) {
+        expr->castConstNum = addClass_CT(table, result->semanticClass->classJvmName);
+    }
+}
+
+
+// Подготовка констант ноды выражения
+void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
+    const char* arithmeticName = getJvmArithmeticName(expr->type);
+
+    if (arithmeticName != NULL) {
+        prepareArithmeticConstants(table, expr, arithmeticName);
+        return;
+    }
+
+    if (expr->type == IntType || expr->type == DoubleType) {
+        SemanticType* type = expr->semanticType;
+        const char* className = type->semanticClass->classJvmName;
+
+        if (type->type == SemanticTypeDouble) {
+            double value = expr->type == IntType ? (double)expr->intValue : expr->doubleValue;
+
+            prepareDefaultConstants(table, expr, className, "(D)V");
+            expr->valueConstNum = add_CT(table, double64(value));
+        }
+        else {
+            prepareDefaultConstants(table, expr, className, "(J)V");
+            expr->valueConstNum = add_CT(table, int64(expr->intValue));
+        }
+    }
+    else if (expr->type == StringType) {
+        prepareDefaultConstants(table, expr, "dart_objects/DartString", "(Ljava/lang/String;)V");
+
+        expr->valueConstNum = addStr_CT(table, expr->strValue);
+    }
+    else if (expr->type == BoolType) {
+        prepareDefaultConstants(table, expr, "dart_objects/DartBool", "(Z)V");
+    }
+    else if (expr->type == LessType) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartNum", "less", "(Ldart_objects/DartNum;)Ldart_objects/DartBool;");
+    }
+    else if (expr->type == LEqType) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartNum", "lessOrEqual", "(Ldart_objects/DartNum;)Ldart_objects/DartBool;");
+    }
+    else if (expr->type == GreaterType) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartNum", "great", "(Ldart_objects/DartNum;)Ldart_objects/DartBool;");
+    }
+    else if (expr->type == GEqType) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartNum", "greatOrEqual", "(Ldart_objects/DartNum;)Ldart_objects/DartBool;");
+    }
+    else if (expr->type == EqEqType || expr->type == NEqType) {
+        const char* opName = expr->type == EqEqType ? "equalValue" : "notEqualValue";
+
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartObject", opName, "(Ldart_objects/DarObject;Ldart_objects/DarObject;)Ldart_objects/DartBool;");
+    }
+    else if (expr->type == NotType) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartBool", "not", "()Ldart_objects/DartBool;");
+    }
+    else if (expr->type == LogAndType || expr->type == LogOrType) {
+        prepareDefaultConstants(table, expr, "dart_objects/DartBool", "(Z)V");
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartBool", "getValue", "()Z");
+    }
+}
+
+
 // Подготовка таблицы констант класса
 int prepareClassConstants(SemanticProgram* semantic, SemanticClass* owner) {
     ConstantsTable* table = calloc(1, sizeof(ConstantsTable));

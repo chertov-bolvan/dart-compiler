@@ -412,7 +412,7 @@ struct JvmConstant {
 
 };
 
-JvmConstant utf8(char* str);
+JvmConstant utf8(const char* str);
 JvmConstant int32(int32_t value);
 JvmConstant int64(int64_t value);
 JvmConstant double64(double value);
