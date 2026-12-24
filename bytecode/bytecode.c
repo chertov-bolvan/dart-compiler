@@ -314,6 +314,34 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         arrfree(rightCode.values);
         invokespecial_J(bytes, expr->constructConstNum);
     }
+    else if (expr->type == TernaryOperatorType) {
+        Bytes trueCode = {0};
+        Bytes falseCode = {0};
+
+        compileExpr(&trueCode, expr->center);
+        compileExpr(&falseCode, expr->right);
+
+        if (expr->semanticType->type == SemanticTypeVoid) {
+            if (expr->center->semanticType->type != SemanticTypeVoid)
+                pop_J(&trueCode);
+
+            if (expr->right->semanticType->type != SemanticTypeVoid)
+                pop_J(&falseCode);
+        }
+
+        compileExpr(bytes, expr->left);
+        invokevirtual_J(bytes, expr->methodConstNum);
+
+        ifeq_J(bytes, 3 + size_B(trueCode) + 3);
+
+        append_B(bytes, &trueCode);
+        goto_J(bytes, 3 + size_B(falseCode));
+
+        append_B(bytes, &falseCode);
+
+        arrfree(trueCode.values);
+        arrfree(falseCode.values);
+    }
 }
 
 
