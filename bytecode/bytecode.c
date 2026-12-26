@@ -254,6 +254,16 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         else if (expr->castConstNum != 0)
             checkcast_J(bytes, expr->castConstNum);
     }
+    else if (expr->type == EqType && expr->left->type == AccessArrElementType) {
+        ExprNode* target = expr->left;
+
+        compileExpr(bytes, target->left);
+        compileExpr(bytes, target->right);
+        compileExpr(bytes, expr->right);
+
+        dup_x2_J(bytes);
+        invokevirtual_J(bytes, expr->methodConstNum);
+    }
     else if (expr->type == EqType && expr->left->type == IdType && expr->left->local != NULL) {
         compileExpr(bytes, expr->right);
         dup_J(bytes);
