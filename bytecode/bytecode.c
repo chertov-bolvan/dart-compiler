@@ -209,6 +209,21 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         aconst_null_J(bytes);
     else if (expr->type == IdType && expr->local != NULL)
         aload_J(bytes, expr->local->jvmSlot);
+    else if ((expr->type == IdType || expr->type == AccessFieldType) && expr->semanticVar != NULL && expr->semanticVar->isStatic) {
+        if (expr->constructConstNum != 0) {
+            new_J(bytes, expr->classConstNum);
+            dup_J(bytes);
+        }
+
+        getstatic_J(bytes, expr->fieldRefConstNum);
+
+        if (expr->constructConstNum != 0)
+            invokespecial_J(bytes, expr->constructConstNum);
+        else if (expr->semanticType->type == SemanticTypeNull) {
+            pop_J(bytes);
+            aconst_null_J(bytes);
+        }
+    }
     else if (expr->type == IntType || expr->type == DoubleType || expr->type == BoolType || expr->type == StringType) {
         new_J(bytes, expr->classConstNum);
         dup_J(bytes);

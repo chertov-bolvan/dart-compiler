@@ -74,6 +74,7 @@ typedef struct ExprNode {
     uint16_t constructConstNum;
     uint16_t valueConstNum;
     uint16_t methodConstNum;
+    uint16_t fieldRefConstNum;
     uint16_t castConstNum;
     uint16_t setMethodConstNum;
 } ExprNode;
