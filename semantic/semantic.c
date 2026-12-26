@@ -4358,6 +4358,10 @@ void prepareArithmeticConstants(ConstantsTable* table, ExprNode* expr, const cha
     if (isPrefix || isPostfix) {
         prepareDefaultConstants(table, expr, "dart_objects/DartInt", "(J)V");
         expr->valueConstNum = add_CT(table, int64(1));
+
+        if (receiver->type == AccessArrElementType) {
+            expr->setMethodConstNum = addMref_CT(table, "dart_objects/DartList", "set", "(Ldart_objects/DartInt;Ldart_objects/DartObject;)V");
+        }
     }
 
     if (receiver->semanticType->type == SemanticTypeString) {
@@ -4401,6 +4405,50 @@ void prepareListTypeConstants(ConstantsTable* table, ExprNode* expr, SemanticTyp
     expr->castConstNum = elementType->type == SemanticTypeNull ? 0 : addClass_CT(table, elementType->semanticClass->classJvmName);
 
     expr->valueConstNum = add_CT(table, int32(depth));
+}
+
+
+// Подготовка констант для операций is, is!, as
+void prepareTypeOperatorConstants(ConstantsTable* table, ExprNode* expr) {
+    SemanticType* targetType = expr->typeNode->semanticType;
+
+    if (targetType->type == SemanticTypeArray) {
+        prepareListTypeConstants(table, expr, targetType);
+
+        if (expr->type == AsType) {
+            expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", "castToTypedList", "(Ldart_objects/DartObject;Ljava/lang/Class;I)Ldart_objects/DartList;");
+        }
+        else {
+            const char* method = expr->type == IsType ? "isTypedList" : "isNotTypedList";
+
+            expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", method, "(Ldart_objects/DartObject;Ljava/lang/Class;I)Ldart_objects/DartBool;");
+        }
+
+        return;
+    }
+
+    const char* targetClass = targetType->semanticClass->classJvmName;
+
+    if (expr->type == AsType) {
+        if (targetType->type == SemanticTypeNull) {
+            expr->methodConstNum = addMref_CT(table, "dart_objects/DartObject", "castToNull", "(Ldart_objects/DartObject;)Ldart_objects/DartObject;");
+        }
+        else {
+            expr->castConstNum = addClass_CT(table, targetClass);
+        }
+
+        return;
+    }
+
+    prepareDefaultConstants(table, expr, "dart_objects/DartBool", "(Z)V");
+
+    if (targetType->type != SemanticTypeNull && strcmp(targetClass, "dart_objects/DartObject") != 0) {
+        expr->castConstNum = addClass_CT(table, targetClass);
+    }
+
+    if (expr->type == NIsType) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartBool", "not", "()Ldart_objects/DartBool;");
+    }
 }
 
 
@@ -4457,17 +4505,14 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
             }
         }
     }
-    else if ((expr->type == IsType || expr->type == NIsType || expr->type == AsType) && expr->typeNode->semanticType->type == SemanticTypeArray) {
-        prepareListTypeConstants(table, expr, expr->typeNode->semanticType);
-
-        if (expr->type == AsType) {
-            expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", "castToTypedList", "(Ldart_objects/DartObject;Ljava/lang/Class;I)Ldart_objects/DartList;");
-        }
-        else {
-            const char* method = expr->type == IsType ? "isTypedList" : "isNotTypedList";
-
-            expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", method, "(Ldart_objects/DartObject;Ljava/lang/Class;I)Ldart_objects/DartBool;");
-        }
+    else if (expr->type == EqType && expr->left->type == AccessArrElementType) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", "set", "(Ldart_objects/DartInt;Ldart_objects/DartObject;)V");
+    }
+    else if (expr->type == IsType || expr->type == NIsType || expr->type == AsType) {
+        prepareTypeOperatorConstants(table, expr);
+    }
+    else if (expr->type == TernaryOperatorType) {
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartBool", "getValue", "()Z");
     }
     else if (expr->type == LessType) {
         expr->methodConstNum = addMref_CT(table, "dart_objects/DartNum", "less", "(Ldart_objects/DartNum;)Ldart_objects/DartBool;");
