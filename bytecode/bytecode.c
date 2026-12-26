@@ -316,6 +316,35 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
 
             astore_J(bytes, target->local->jvmSlot);
         }
+        else if (target->type == AccessArrElementType) {
+            compileExpr(bytes, target->left);
+            compileExpr(bytes, target->right);
+
+            dup2_J(bytes);
+            invokevirtual_J(bytes, target->methodConstNum);
+
+            if (target->castConstNum != 0)
+                checkcast_J(bytes, target->castConstNum);
+
+            if (isPostfix)
+                dup_x2_J(bytes);
+
+            new_J(bytes, expr->classConstNum);
+            dup_J(bytes);
+            ldc2_w_J(bytes, expr->valueConstNum);
+            invokespecial_J(bytes, expr->constructConstNum);
+
+            invokevirtual_J(bytes, expr->methodConstNum);
+
+            if (!isPostfix) {
+                if (expr->castConstNum != 0)
+                    checkcast_J(bytes, expr->castConstNum);
+
+                dup_x2_J(bytes);
+            }
+
+            invokevirtual_J(bytes, expr->setMethodConstNum);
+        }
     }
     else if (expr->type == LessType || expr->type == GreaterType || expr->type == LEqType || expr->type == GEqType) {
         compileExpr(bytes, expr->left);
