@@ -4435,7 +4435,7 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
     else if (expr->type == EqEqType || expr->type == NEqType) {
         const char* opName = expr->type == EqEqType ? "equalValue" : "notEqualValue";
 
-        expr->methodConstNum = addMref_CT(table, "dart_objects/DartObject", opName, "(Ldart_objects/DarObject;Ldart_objects/DarObject;)Ldart_objects/DartBool;");
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartObject", opName, "(Ldart_objects/DartObject;Ldart_objects/DartObject;)Ldart_objects/DartBool;");
     }
     else if (expr->type == NotType) {
         expr->methodConstNum = addMref_CT(table, "dart_objects/DartBool", "not", "()Ldart_objects/DartBool;");
@@ -4443,6 +4443,83 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
     else if (expr->type == LogAndType || expr->type == LogOrType) {
         prepareDefaultConstants(table, expr, "dart_objects/DartBool", "(Z)V");
         expr->methodConstNum = addMref_CT(table, "dart_objects/DartBool", "getValue", "()Z");
+    }
+}
+
+
+// Подготовка констант выражений
+void prepareExprConstants(ConstantsTable* table, ExprNode* expr) {
+    while (expr != NULL) {
+        prepareExprConstants(table, expr->left);
+        prepareExprConstants(table, expr->center);
+        prepareExprConstants(table, expr->right);
+
+        for (ArgNode* arg = expr->args; arg != NULL; arg = arg->next) {
+            prepareExprConstants(table, arg->value);
+        }
+
+        prepareExprNodeConstants(table, expr);
+
+        expr = expr->next;
+    }
+}
+
+
+// Подготовка констант в stmt
+void prepareStmtConstants(ConstantsTable* table, StmtNode* stmt) {
+    while (stmt != NULL) {
+        prepareExprConstants(table, stmt->exprNode);
+        prepareExprConstants(table, stmt->forUpd);
+
+        if (stmt->varDeclNode != NULL) {
+            for (VarDeclaratorNode* var = stmt->varDeclNode->declarators; var != NULL; var = var->next) {
+                prepareExprConstants(table, var->init);
+            }
+        }
+
+        prepareStmtConstants(table, stmt->forInit);
+        prepareStmtConstants(table, stmt->trueBranch);
+        prepareStmtConstants(table, stmt->falseBranch);
+        prepareStmtConstants(table, stmt->body);
+
+        stmt = stmt->next;
+    }
+}
+
+
+// Подготовка констант expr у полей, методов и конструкторов
+void prepareClassExprConstants(SemanticClass* owner) {
+    ConstantsTable* table = owner->constantsTable;
+    
+    for (size_t i = 0; i < mapSize(&owner->fields); i++) {
+        SemanticVar* field = mapValueAt(&owner->fields , i);
+
+        prepareExprConstants(table, field->varDecl->init);
+    }
+
+    for (size_t i = 0; i < arrlenu(owner->jvmMethods); i++) {
+        SemanticFunc* func = owner->jvmMethods[i];
+
+        for (size_t j = 0; j < mapSize(&func->parameters); j++) {
+            SemanticParam* param = mapValueAt(&func->parameters, j);
+            
+            prepareExprConstants(table, param->paramNode->defaultValue);
+        }
+
+        if (func->constructor != NULL) {
+            SuperConstructorNode* parent = func->constructor->superConstructor;
+
+            if (parent != NULL) {
+                for (ArgNode* arg = parent->arguments; arg != NULL; arg = arg->next) {
+                    prepareExprConstants(table, arg->value);
+                }
+            }
+
+            prepareStmtConstants(table, func->constructor->body);
+        }
+        else if (func->func != NULL) {
+            prepareStmtConstants(table, func->func->body);
+        }
     }
 }
 
@@ -4477,8 +4554,8 @@ int prepareClassConstants(SemanticProgram* semantic, SemanticClass* owner) {
         }
     }
 
+    prepareClassExprConstants(owner);
     return 1;
-
 }
 
 
