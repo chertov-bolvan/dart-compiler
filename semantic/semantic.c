@@ -4420,6 +4420,20 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
     else if (expr->type == BoolType) {
         prepareDefaultConstants(table, expr, "dart_objects/DartBool", "(Z)V");
     }
+    else if (expr->type == AccessArrElementType) {
+        expr->castConstNum = 0;
+
+        if (expr->left->semanticType->type == SemanticTypeString) {
+            expr->methodConstNum = addMref_CT(table, "dart_objects/DartString", "get", "(Ldart_objects/DartInt;)Ldart_objects/DartString;");
+        }
+        else {
+            expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", "get", "(Ldart_objects/DartInt;)Ldart_objects/DartObject;");
+
+            if (expr->semanticType->type != SemanticTypeNull) {
+                expr->castConstNum = addClass_CT(table, expr->semanticType->semanticClass->classJvmName);
+            }
+        }
+    }
     else if (expr->type == LessType) {
         expr->methodConstNum = addMref_CT(table, "dart_objects/DartNum", "less", "(Ldart_objects/DartNum;)Ldart_objects/DartBool;");
     }
