@@ -224,6 +224,36 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
 
         invokespecial_J(bytes, expr->constructConstNum);
     }
+    else if (expr->type == ListLiteralType) {
+        new_J(bytes, expr->classConstNum);
+        dup_J(bytes);
+
+        if (expr->castConstNum == 0)
+            aconst_null_J(bytes);
+        else
+            ldc_w_J(bytes, expr->castConstNum);
+
+        ldc_w_J(bytes, expr->valueConstNum);
+        invokespecial_J(bytes, expr->constructConstNum);
+
+        for (ExprNode * item = expr->left; item != NULL; item = item->next) {
+            dup_J(bytes);
+            compileExpr(bytes, item);
+            invokevirtual_J(bytes, expr->methodConstNum);
+        }
+    }
+    else if (expr->type == AccessArrElementType) {
+        compileExpr(bytes, expr->left);
+        compileExpr(bytes, expr->right);
+        invokevirtual_J(bytes, expr->methodConstNum);
+
+        if (expr->semanticType->type == SemanticTypeNull) {
+            pop_J(bytes);
+            aconst_null_J(bytes);
+        }
+        else if (expr->castConstNum != 0)
+            checkcast_J(bytes, expr->castConstNum);
+    }
     else if (expr->type == EqType && expr->left->type == IdType && expr->left->local != NULL) {
         compileExpr(bytes, expr->right);
         dup_J(bytes);
