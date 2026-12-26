@@ -4388,6 +4388,22 @@ void prepareArithmeticConstants(ConstantsTable* table, ExprNode* expr, const cha
 }
 
 
+// Подготовка константы класса внутреннего элемента и глубины списка
+void prepareListTypeConstants(ConstantsTable* table, ExprNode* expr, SemanticType* listType) {
+    SemanticType* elementType = listType->arrayElementType;
+    int32_t depth = 0;
+
+    while (elementType->type == SemanticTypeArray) {
+        elementType = elementType->arrayElementType;
+        depth++;
+    }
+
+    expr->castConstNum = elementType->type == SemanticTypeNull ? 0 : addClass_CT(table, elementType->semanticClass->classJvmName);
+
+    expr->valueConstNum = add_CT(table, int32(depth));
+}
+
+
 // Подготовка констант ноды выражения
 void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
     const char* arithmeticName = getJvmArithmeticName(expr->type);
@@ -4420,6 +4436,13 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
     else if (expr->type == BoolType) {
         prepareDefaultConstants(table, expr, "dart_objects/DartBool", "(Z)V");
     }
+    else if (expr->type == ListLiteralType) {
+        prepareDefaultConstants(table, expr, "dart_objects/DartList", "(Ljava/lang/Class;I)V");
+
+        prepareListTypeConstants(table, expr, expr->semanticType);
+
+        expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", "add", "(Ldart_objects/DartObject;)V");
+    }
     else if (expr->type == AccessArrElementType) {
         expr->castConstNum = 0;
 
@@ -4432,6 +4455,18 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
             if (expr->semanticType->type != SemanticTypeNull) {
                 expr->castConstNum = addClass_CT(table, expr->semanticType->semanticClass->classJvmName);
             }
+        }
+    }
+    else if ((expr->type == IsType || expr->type == NIsType || expr->type == AsType) && expr->typeNode->semanticType->type == SemanticTypeArray) {
+        prepareListTypeConstants(table, expr, expr->typeNode->semanticType);
+
+        if (expr->type == AsType) {
+            expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", "castToTypedList", "(Ldart_objects/DartObject;Ljava/lang/Class;I)Ldart_objects/DartList;");
+        }
+        else {
+            const char* method = expr->type == IsType ? "isTypedList" : "isNotTypedList";
+
+            expr->methodConstNum = addMref_CT(table, "dart_objects/DartList", method, "(Ldart_objects/DartObject;Ljava/lang/Class;I)Ldart_objects/DartBool;");
         }
     }
     else if (expr->type == LessType) {
