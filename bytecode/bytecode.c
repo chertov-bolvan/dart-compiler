@@ -242,6 +242,18 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
             invokevirtual_J(bytes, expr->methodConstNum);
         }
     }
+    else if (expr->type == AccessArrElementType) {
+        compileExpr(bytes, expr->left);
+        compileExpr(bytes, expr->right);
+        invokevirtual_J(bytes, expr->methodConstNum);
+
+        if (expr->semanticType->type == SemanticTypeNull) {
+            pop_J(bytes);
+            aconst_null_J(bytes);
+        }
+        else if (expr->castConstNum != 0)
+            checkcast_J(bytes, expr->castConstNum);
+    }
     else if (expr->type == EqType && expr->left->type == IdType && expr->left->local != NULL) {
         compileExpr(bytes, expr->right);
         dup_J(bytes);
