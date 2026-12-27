@@ -224,6 +224,67 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
             aconst_null_J(bytes);
         }
     }
+    else if ((expr->type == IdType || expr->type == AccessFieldType) && 
+    ((expr->semanticAccessor != NULL && expr->semanticAccessor->type == SemanticGetter) ||
+    (expr->semanticVar != NULL && expr->semanticVar->defaultGetter != NULL))) {
+
+        if (expr->semanticAccessor != NULL && expr->semanticAccessor->isStatic)
+            invokestatic_J(bytes, expr->methodConstNum);
+        else {
+            int isSuper = expr->type == AccessFieldType && expr->left->type == SuperType;
+
+            if (expr->type == IdType || isSuper)
+                aload_J(bytes, 0);
+            else 
+                compileExpr(bytes, expr->left);
+
+            if (isSuper)
+                invokespecial_J(bytes, expr->methodConstNum);
+            else 
+                invokevirtual_J(bytes, expr->methodConstNum);
+        }
+
+        if (expr->semanticType->type == SemanticTypeNull) {
+            pop_J(bytes);
+            aconst_null_J(bytes);
+        }
+        else if (expr->castConstNum != 0)
+            checkcast_J(bytes, expr->castConstNum);
+    }
+    else if ((expr->type == FuncType || expr->type == MethodType) && expr->semanticCall != NULL && expr->semanticCall->target->isStatic && (expr->semanticCall->target->type == SemanticFunction || expr->semanticCall->target->type == SemanticMethod)) {
+        for (ArgNode* arg = expr->args; arg != NULL; arg = arg->next)
+            compileExpr(bytes, arg->value);
+
+        invokestatic_J(bytes, expr->methodConstNum);
+
+        if (expr->semanticType->type == SemanticTypeNull) {
+            pop_J(bytes);
+            aconst_null_J(bytes);
+        }
+    }
+    else if ((expr->type == FuncType || expr->type == MethodType) && expr->semanticCall != NULL && expr->semanticCall->target->type == SemanticMethod && !expr->semanticCall->target->isStatic) {
+        int isSuper = expr->type == MethodType && expr->left->type == SuperType;
+
+        if (expr->type == FuncType || isSuper)
+            aload_J(bytes, 0);
+        else 
+            compileExpr(bytes, expr->left);
+
+        for (ArgNode* arg = expr->args; arg != NULL; arg = arg->next)
+            compileExpr(bytes, arg->value);
+
+        if (isSuper)
+            invokespecial_J(bytes, expr->methodConstNum);
+        else
+            invokevirtual_J(bytes, expr->methodConstNum);
+
+        if (expr->semanticType->type == SemanticTypeNull) {
+            pop_J(bytes);
+            aconst_null_J(bytes);
+        }
+        else if (expr->castConstNum != 0)
+            checkcast_J(bytes, expr->castConstNum);
+    }
     else if (expr->type == IntType || expr->type == DoubleType || expr->type == BoolType || expr->type == StringType) {
         new_J(bytes, expr->classConstNum);
         dup_J(bytes);
