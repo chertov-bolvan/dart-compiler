@@ -4359,9 +4359,15 @@ void prepareArithmeticConstants(ConstantsTable* table, ExprNode* expr, const cha
         prepareDefaultConstants(table, expr, "dart_objects/DartInt", "(J)V");
         expr->valueConstNum = add_CT(table, int64(1));
 
-        if (receiver->type == AccessArrElementType) {
-            expr->setMethodConstNum = addMref_CT(table, "dart_objects/DartList", "set", "(Ldart_objects/DartInt;Ldart_objects/DartObject;)V");
-        }
+        // if (receiver->type == AccessArrElementType) {
+        //     expr->setMethodConstNum = addMref_CT(table, "dart_objects/DartList", "set", "(Ldart_objects/DartInt;Ldart_objects/DartObject;)V");
+        // }
+    }
+
+    int isCompoundAssignment = expr->type == AddAssignType || expr->type == SubAssignType || expr->type == MulAssignType || expr->type == DivAssignType || expr->type == IntDivAssignType || expr->type == ModAssignType;
+    
+    if ((isPrefix || isPostfix || isCompoundAssignment) && receiver->type == AccessArrElementType) {
+        expr->setMethodConstNum = addMref_CT(table, "dart_objects/DartList", "set", "(Ldart_objects/DartInt;Ldart_objects/DartObject;)V");
     }
 
     if (receiver->semanticType->type == SemanticTypeString) {
@@ -4503,6 +4509,15 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
             if (expr->semanticType->type != SemanticTypeNull) {
                 expr->castConstNum = addClass_CT(table, expr->semanticType->semanticClass->classJvmName);
             }
+        }
+    }
+    else if ((expr->type == IdType || expr->type == AccessFieldType) && expr->semanticVar != NULL && expr->semanticVar->isStatic) {
+        SemanticVar* field = expr->semanticVar;
+
+        expr->fieldRefConstNum =addFref_CT(table, field->jvmOwnerName, field->varDecl->id, field->jvmDescriptor);
+
+        if (strcmp(field->jvmDescriptor, "D") == 0) {
+            prepareDefaultConstants(table, expr, field->type->semanticClass->classJvmName, "(D)V");
         }
     }
     else if (expr->type == EqType && expr->left->type == AccessArrElementType) {
