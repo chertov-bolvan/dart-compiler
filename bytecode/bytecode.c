@@ -250,7 +250,19 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         }
         else if (expr->castConstNum != 0)
             checkcast_J(bytes, expr->castConstNum);
+    }
+    else if (expr->type == FuncType && expr->semanticCall != NULL && expr->semanticCall->target->type == SemanticFunction) {
+        SemanticFunc* target = expr->semanticCall->target;
 
+        for (ArgNode* arg = expr->args; arg != NULL; arg = arg->next)
+            compileExpr(bytes, arg->value);
+
+        invokestatic_J(bytes, expr->methodConstNum);
+
+        if (expr->semanticType->type == SemanticTypeNull) {
+            pop_J(bytes);
+            aconst_null_J(bytes);
+        }
     }
     else if (expr->type == IntType || expr->type == DoubleType || expr->type == BoolType || expr->type == StringType) {
         new_J(bytes, expr->classConstNum);
