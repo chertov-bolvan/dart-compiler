@@ -4472,7 +4472,7 @@ void prepareInvocationConstants(ConstantsTable* table, ExprNode* expr, SemanticF
 
     size_t length = strlen(resultClass);
 
-    if (returnDescriptor[0] == 'L' && (strncmp(returnDescriptor + 1, resultClass, length) != NULL || returnDescriptor[length + 1] != ';')) {
+    if (returnDescriptor[0] == 'L' && (strncmp(returnDescriptor + 1, resultClass, length) != 0 || returnDescriptor[length + 1] != ';')) {
         expr->castConstNum = addClass_CT(table, resultClass);
     }
 }
@@ -4551,12 +4551,28 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
             prepareInvocationConstants(table, expr, getter, getter->jvmDescriptor);
         }
     }
-    else if ((expr->type == FuncType || expr->type == MethodType) && expr->semanticCall != NULL) {
+    else if ((expr->type == FuncType || expr->type == MethodType || expr->type == NewClassType) && expr->semanticCall != NULL) {
         SemanticCall* call = expr->semanticCall;
         SemanticFunc* target = call->target;
+        const char* descriptor = getCallJvmDescriptor(call);
 
-        if (target->type == SemanticFunction || target->type == SemanticMethod) {
-            prepareInvocationConstants(table, expr, target, getCallJvmDescriptor(call));
+        if (target->type == SemanticConstructor) {
+            prepareDefaultConstants(table, expr, target->jvmOwnerName, descriptor);
+        }
+        else if (target->type == SemanticFunction || target->type == SemanticMethod) {
+            prepareInvocationConstants(table, expr, target, descriptor);
+        }
+    }
+    else if (expr->type == EqType && (expr->left->type == IdType || expr->left->type == AccessFieldType)) {
+        ExprNode* target = expr->left;
+        SemanticFunc* setter = target->semanticAccessor;
+
+        if (setter == NULL && target->semanticVar != NULL) {
+            setter = target->semanticVar->defaultSetter;
+        }
+
+        if (setter != NULL && setter->type == SemanticSetter) {
+            expr->methodConstNum = addMref_CT(table, setter->jvmOwnerName, setter->jvmName, setter->jvmDescriptor);
         }
     }
     else if (expr->type == EqType && expr->left->type == AccessArrElementType) {
