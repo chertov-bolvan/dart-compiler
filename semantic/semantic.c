@@ -4458,6 +4458,26 @@ void prepareTypeOperatorConstants(ConstantsTable* table, ExprNode* expr) {
 }
 
 
+// Подготовка ссылки на jvm-метод и класс для приведения типа результата (если надо)
+void prepareInvocationConstants(ConstantsTable* table, ExprNode* expr, SemanticFunc* target, const char* descriptor) {
+    expr->methodConstNum = addMref_CT(table, target->jvmOwnerName, target->jvmName, descriptor);
+
+    SemanticType* result = expr->semanticType;
+    if (result->type == SemanticTypeVoid || result->type == SemanticTypeNull) {
+        return;
+    }
+
+    const char* returnDescriptor = strchr(descriptor, ')') + 1;
+    const char* resultClass = result->semanticClass->classJvmName;
+
+    size_t length = strlen(resultClass);
+
+    if (returnDescriptor[0] == 'L' && (strncmp(returnDescriptor + 1, resultClass, length) != NULL || returnDescriptor[length + 1] != ';')) {
+        expr->castConstNum = addClass_CT(table, resultClass);
+    }
+}
+
+
 // Подготовка констант ноды выражения
 void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
     const char* arithmeticName = getJvmArithmeticName(expr->type);
@@ -4514,10 +4534,29 @@ void prepareExprNodeConstants(ConstantsTable* table, ExprNode* expr) {
     else if ((expr->type == IdType || expr->type == AccessFieldType) && expr->semanticVar != NULL && expr->semanticVar->isStatic) {
         SemanticVar* field = expr->semanticVar;
 
-        expr->fieldRefConstNum =addFref_CT(table, field->jvmOwnerName, field->varDecl->id, field->jvmDescriptor);
+        expr->fieldRefConstNum = addFref_CT(table, field->jvmOwnerName, field->varDecl->id, field->jvmDescriptor);
 
         if (strcmp(field->jvmDescriptor, "D") == 0) {
             prepareDefaultConstants(table, expr, field->type->semanticClass->classJvmName, "(D)V");
+        }
+    }
+    else if (expr->type == IdType || expr->type == AccessFieldType) {
+        SemanticFunc* getter = expr->semanticAccessor;
+
+        if (getter == NULL && expr->semanticVar != NULL) {
+            getter = expr->semanticVar->defaultGetter;
+        }
+
+        if (getter != NULL && getter->type == SemanticGetter) {
+            prepareInvocationConstants(table, expr, getter, getter->jvmDescriptor);
+        }
+    }
+    else if ((expr->type == FuncType || expr->type == MethodType) && expr->semanticCall != NULL) {
+        SemanticCall* call = expr->semanticCall;
+        SemanticFunc* target = call->target;
+
+        if (target->type == SemanticFunction || target->type == SemanticMethod) {
+            prepareInvocationConstants(table, expr, target, getCallJvmDescriptor(call));
         }
     }
     else if (expr->type == EqType && expr->left->type == AccessArrElementType) {
