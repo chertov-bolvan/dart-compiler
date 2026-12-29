@@ -285,6 +285,20 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         else if (expr->castConstNum != 0)
             checkcast_J(bytes, expr->castConstNum);
     }
+    else if ((expr->type == FuncType || expr->type == MethodType || expr->type == NewClassType) && expr->semanticCall != NULL && expr->semanticCall->target->type == SemanticConstructor) {
+        SemanticFunc* target = expr->semanticCall->target;
+
+        new_J(bytes, expr->classConstNum);
+        dup_J(bytes);
+
+        for (ArgNode* arg = expr->args; arg != NULL; arg = arg->next)
+            compileExpr(bytes, arg->value);
+        
+        for (int i = 0; i < target->jvmConstructorMarkers; i++)
+            iconst_J(bytes, 0);
+
+        invokespecial_J(bytes, expr->constructConstNum);
+    }
     else if (expr->type == IntType || expr->type == DoubleType || expr->type == BoolType || expr->type == StringType) {
         new_J(bytes, expr->classConstNum);
         dup_J(bytes);
