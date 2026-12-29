@@ -36,6 +36,8 @@ typedef struct StmtNode {
   struct StmtNode* body;
   struct StmtNode* next;
 
+  uint16_t conditionMethodConstNum;
+
 } StmtNode;
 
 

@@ -140,27 +140,32 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt, SemanticFunc* semanticFunc) {
         Bytes trueCode = {0};
         Bytes falseCode = {0};
 
-        //TODO доделать
-
         StmtNode* currentStmnt = stmnt->trueBranch;
         while (currentStmnt != NULL) {
             compileStmnt(&trueCode, currentStmnt, semanticFunc);
             currentStmnt = currentStmnt->next;
         }
+
         currentStmnt = stmnt->falseBranch;
         while (currentStmnt != NULL) {
             compileStmnt(&falseCode, currentStmnt, semanticFunc);
             currentStmnt = currentStmnt->next;
         }
-        goto_J(&trueCode, 3 + size_B(falseCode));
+
+        int falseSize = size_B(falseCode);
+        int falseOffset = 3 + size_B(trueCode) + (falseSize != 0 ? 3 : 0);
+        int endOffset = 3 + falseSize;
 
         compileExpr(bytes, stmnt->exprNode);
-        // invokevirtual_J(bytes, stmnt->);
-        ifeq_J(bytes, 3 + size_B(trueCode));
-
+        invokevirtual_J(bytes, stmnt->conditionMethodConstNum);
+        ifeq_J(bytes, falseOffset);
         append_B(bytes, &trueCode);
-        append_B(bytes, &falseCode);
-
+        
+        if (falseSize != 0) {
+            goto_J(bytes, endOffset);
+            append_B(bytes, &falseCode);
+        }
+        
         arrfree(trueCode.values);
         arrfree(falseCode.values);
     }
