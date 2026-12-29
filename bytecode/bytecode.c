@@ -174,7 +174,7 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt, SemanticFunc* semanticFunc) {
         Bytes bodyCode = {0};
 
         compileExpr(&conditionCode, stmnt->exprNode);
-        // invokevirtual_J(bytes, stmnt->);
+        invokevirtual_J(&conditionCode, stmnt->conditionMethodConstNum);
 
         StmtNode* currentStmnt = stmnt->body;
         while (currentStmnt != NULL) {
@@ -190,6 +190,17 @@ void compileStmnt(Bytes* bytes, StmtNode* stmnt, SemanticFunc* semanticFunc) {
 
         arrfree(conditionCode.values);
         arrfree(bodyCode.values);
+    }
+    else if (stmnt->type == DoWhileType) {
+        int loopStart = size_B(*bytes);
+
+        for (StmtNode* currentStmt = stmnt->body; currentStmt != NULL; currentStmt = currentStmt->next)
+            compileStmnt(bytes, currentStmt, semanticFunc);
+
+        compileExpr(bytes, stmnt->exprNode);
+        invokevirtual_J(bytes, stmnt->conditionMethodConstNum);
+
+        ifne_J(bytes, loopStart - size_B(*bytes));
     }
     else if (stmnt->type == BlockType) {
         for (StmtNode* currentStmnt = stmnt->body; currentStmnt != NULL; currentStmnt = currentStmnt->next)
