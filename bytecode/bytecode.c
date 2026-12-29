@@ -391,6 +391,11 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         if (expr->castConstNum != 0)
             checkcast_J(bytes, expr->castConstNum);
     }
+    else if (expr->type == EqType && (expr->left->type == IdType || expr->left->type == AccessFieldType) && expr->left->semanticVar != NULL && expr->left->semanticVar->isStatic) {
+        compileExpr(bytes, expr->right);
+        dup_J(bytes);
+        putstatic_J(bytes, expr->left->fieldRefConstNum);
+    }
     else if ((expr->type == AddAssignType || expr->type == SubAssignType || expr->type == MulAssignType || expr->type == DivAssignType || expr->type == IntDivAssignType || expr->type == ModAssignType) && expr->left->type == AccessArrElementType) {
         ExprNode* target = expr->left;
 
