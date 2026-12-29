@@ -344,6 +344,28 @@ void compileExpr(Bytes* bytes, ExprNode* expr) {
         else if (expr->castConstNum != 0)
             checkcast_J(bytes, expr->castConstNum);
     }
+    else if (expr->type == EqType && expr->left->type == AccessFieldType && expr->left->semanticAccessor != NULL && expr->left->semanticAccessor->type == SemanticSetter && expr->left->semanticAccessor->isStatic) {
+        compileExpr(bytes, expr->right);
+
+        dup_J(bytes);
+        invokestatic_J(bytes, expr->methodConstNum);
+    }
+    else if (expr->type == EqType && expr->left->type == AccessFieldType && ((expr->left->semanticAccessor != NULL && expr->left->semanticAccessor->type == SemanticSetter && !expr->left->semanticAccessor->isStatic) || (expr->left->semanticVar != NULL && expr->left->semanticVar->defaultSetter != NULL))) {
+        int isSuper = expr->left->left->type == SuperType;
+
+        if (isSuper)
+            aload_J(bytes, 0);
+        else
+            compileExpr(bytes, expr->left->left);
+
+        compileExpr(bytes, expr->right);
+        dup_x1_J(bytes);
+
+        if (isSuper)
+            invokespecial_J(bytes, expr->methodConstNum);
+        else
+            invokevirtual_J(bytes, expr->methodConstNum);
+    }
     else if (expr->type == EqType && expr->left->type == AccessArrElementType) {
         ExprNode* target = expr->left;
 
