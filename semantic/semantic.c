@@ -4635,6 +4635,10 @@ void prepareStmtConstants(ConstantsTable* table, StmtNode* stmt) {
         prepareExprConstants(table, stmt->exprNode);
         prepareExprConstants(table, stmt->forUpd);
 
+        if (stmt->exprNode != NULL && (stmt->type == IfType || stmt->type == WhileType || stmt->type == DoWhileType || stmt->type == ForType)) {
+            stmt->conditionMethodConstNum = addMref_CT(table, "dart_objects/DartBool", "getValue", "()Z");
+        }
+
         if (stmt->varDeclNode != NULL) {
             for (VarDeclaratorNode* var = stmt->varDeclNode->declarators; var != NULL; var = var->next) {
                 prepareExprConstants(table, var->init);
